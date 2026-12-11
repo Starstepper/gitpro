@@ -1,4 +1,5 @@
 import './styles.css';
+import { createCommandBar } from './commands/CommandBar';
 import { createSplitPane } from './layout/SplitPane';
 import { createTerminalPane } from './terminal/TerminalPane';
 
@@ -17,12 +18,24 @@ if (!app) {
 
 const leftPane = createPlaceholderPane('Graph');
 const terminalPane = createTerminalPane();
+const commandBar = createCommandBar({
+  isTerminalRunning: () => terminalPane.isRunning(),
+  onInsertCommand: (text) => {
+    terminalPane.insertText(text);
+  },
+  onStateChangeSubscribe: (listener) => terminalPane.onStateChange(listener),
+  onCommandEnteredSubscribe: (listener) => terminalPane.onCommandEntered(listener),
+});
+
+const rightPane = document.createElement('div');
+rightPane.className = 'right-pane';
+rightPane.append(commandBar.element, terminalPane.element);
 
 createSplitPane({
   container: app,
   left: leftPane,
-  right: terminalPane.element,
+  right: rightPane,
   initialRatio: 0.5,
   minLeftWidth: 180,
-  minRightWidth: 240,
+  minRightWidth: 280,
 });

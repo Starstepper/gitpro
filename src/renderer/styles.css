@@ -95,9 +95,110 @@ body,
   background-color: #1b1e25;
 }
 
-.terminal-pane {
+.right-pane {
   width: 100%;
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: #1b1e25;
+}
+
+.command-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  background-color: #16181d;
+  border-bottom: 1px solid #262a33;
+}
+
+.command-bar__repo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.command-bar__repo-status {
+  font-size: 0.8125rem;
+  color: #9aa4b2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.command-bar__repo-status--detached {
+  color: #fbbf24;
+}
+
+.command-bar__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.command-bar__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.command-bar__btn {
+  padding: 5px 10px;
+  border-radius: 5px;
+  border: 1px solid #353b48;
+  background-color: #262a33;
+  color: #e6edf3;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.command-bar__btn:hover:not(:disabled) {
+  background-color: #303642;
+  border-color: #4b5563;
+}
+
+.command-bar__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.command-bar__btn--danger {
+  background-color: #451a1a;
+  border-color: #991b1b;
+  color: #fecaca;
+}
+
+.command-bar__btn--danger:hover:not(:disabled) {
+  background-color: #7f1d1d;
+  border-color: #dc2626;
+}
+
+.command-bar__number-input {
+  width: 52px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: 1px solid #353b48;
+  background-color: #12141a;
+  color: #e6edf3;
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.command-bar__error {
+  font-size: 0.8125rem;
+  color: #fca5a5;
+}
+
+.terminal-pane {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
   display: flex;
   flex-direction: column;
   background-color: #1b1e25;

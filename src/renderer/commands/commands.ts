@@ -1,0 +1,142 @@
+import type { RepoState } from '../../shared/ipc';
+
+export type CommandParamDef =
+  | {
+      name: string;
+      kind: 'number';
+      defaultValue: number;
+      min: number;
+      ariaLabel: string;
+    }
+  | {
+      name: string;
+      kind: 'branch';
+    };
+
+export interface CommandDefinition {
+  id: string;
+  label: string;
+  template: string;
+  params: readonly CommandParamDef[];
+  dangerous?: boolean;
+  dangerDescription?: string;
+}
+
+export const COMMANDS: readonly CommandDefinition[] = [
+  {
+    id: 'status',
+    label: 'Status',
+    template: 'git status',
+    params: [],
+  },
+  {
+    id: 'branches',
+    label: 'Branches',
+    template: 'git branch',
+    params: [],
+  },
+  {
+    id: 'interactive-rebase',
+    label: 'Interactive rebase',
+    template: 'git rebase -i HEAD~<N>',
+    params: [
+      {
+        name: 'N',
+        kind: 'number',
+        defaultValue: 3,
+        min: 1,
+        ariaLabel: 'Number of commits for interactive rebase',
+      },
+    ],
+  },
+  {
+    id: 'force-push',
+    label: 'Force push',
+    template: 'git push origin +<branch>',
+    params: [
+      {
+        name: 'branch',
+        kind: 'branch',
+      },
+    ],
+    dangerous: true,
+    dangerDescription: 'Warning: overwrites the remote branch history.',
+  },
+];
+
+export interface CommandResolutionContext {
+  terminalRunning: boolean;
+  repo: RepoState | null;
+  numberValues: Readonly<Record<string, number | null>>;
+}
+
+export type CommandResolution =
+  | {
+      enabled: true;
+      text: string;
+      tooltip: string;
+    }
+  | {
+      enabled: false;
+      reason: string;
+      tooltip: string;
+    };
+
+export function resolveCommand(
+  command: CommandDefinition,
+  context: CommandResolutionContext,
+): CommandResolution {
+  if (!context.terminalRunning) {
+    const reason = 'Terminal session is not running.';
+    return { enabled: false, reason, tooltip: reason };
+  }
+
+  if (!context.repo) {
+    const reason = 'Select a Git repository first.';
+    return { enabled: false, reason, tooltip: reason };
+  }
+
+  let text = command.template;
+
+  for (const param of command.params) {
+    const placeholder = `<${param.name}>`;
+    if (param.kind === 'number') {
+      const value = context.numberValues[param.name];
+      if (
+        value === null ||
+        value === undefined ||
+        !Number.isInteger(value) ||
+        value < param.min
+      ) {
+        const reason = `Enter an integer >= ${param.min} for ${param.name}.`;
+        return { enabled: false, reason, tooltip: reason };
+      }
+      text = text.split(placeholder).join(String(value));
+    } else if (param.kind === 'branch') {
+      if (context.repo.isDetachedHead || !context.repo.branch) {
+        const reason = 'HEAD is detached; checkout a branch to force push.';
+        return { enabled: false, reason, tooltip: reason };
+      }
+      if (context.repo.isEmptyRepo) {
+        const reason = 'Repository has no commits yet.';
+        return { enabled: false, reason, tooltip: reason };
+      }
+      text = text.split(placeholder).join(context.repo.branch);
+    }
+  }
+
+  if (/<[^>]+>/.test(text)) {
+    const reason = 'Command contains unresolved parameters.';
+    return { enabled: false, reason, tooltip: reason };
+  }
+
+  const tooltip = command.dangerDescription
+    ? `${text} — ${command.dangerDescription}`
+    : text;
+
+  return {
+    enabled: true,
+    text,
+    tooltip,
+  };
+}

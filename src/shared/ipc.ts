@@ -5,6 +5,8 @@ export const IPC_CHANNELS = {
   TERMINAL_DATA: 'terminal:data',
   TERMINAL_EXIT: 'terminal:exit',
   TERMINAL_SET_SHELL_PATH: 'terminal:set-shell-path',
+  REPO_PICK: 'repo:pick',
+  REPO_GET_STATE: 'repo:get-state',
 } as const;
 
 export interface TerminalStartOptions {
@@ -31,6 +33,23 @@ export interface TerminalExitEvent {
   signal?: number;
 }
 
+export interface RepoState {
+  repoPath: string;
+  repoName: string;
+  branch: string | null;
+  isDetachedHead: boolean;
+  isEmptyRepo: boolean;
+}
+
+export type RepoPickResult =
+  | { ok: true; canceled: true }
+  | { ok: true; canceled: false; repo: RepoState }
+  | { ok: false; error: string };
+
+export type RepoGetStateResult =
+  | { ok: true; repo: RepoState | null }
+  | { ok: false; error: string };
+
 export interface ElectronAPI {
   terminal: {
     start(options: TerminalStartOptions): Promise<TerminalStartResult>;
@@ -39,5 +58,9 @@ export interface ElectronAPI {
     resize(cols: number, rows: number): void;
     onData(listener: (data: string) => void): () => void;
     onExit(listener: (event: TerminalExitEvent) => void): () => void;
+  };
+  repo: {
+    pick(): Promise<RepoPickResult>;
+    getState(): Promise<RepoGetStateResult>;
   };
 }

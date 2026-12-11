@@ -1,13 +1,16 @@
 import fs from 'fs';
 import path from 'path';
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import {
   IPC_CHANNELS,
+  type RepoGetStateResult,
+  type RepoPickResult,
   type TerminalSetShellPathResult,
   type TerminalStartOptions,
   type TerminalStartResult,
 } from '../shared/ipc';
 import { resolveGitBashPath, writeGitBashConfig } from './gitBash';
+import { inspectGitRepository } from './gitRunner';
 import { PtyManager } from './ptyManager';
 
 const DEV_SERVER_URL = 'http://localhost:5173';
@@ -15,6 +18,7 @@ const isDev = process.argv.includes('--dev');
 
 const ptyManager = new PtyManager();
 let mainWindow: BrowserWindow | null = null;
+let selectedRepoPath: string | null = null;
 
 function getConfigFilePath(): string {
   return path.join(app.getPath('userData'), 'config.json');
@@ -77,6 +81,44 @@ function registerIpcHandlers(): void {
       return { ok: true };
     },
   );
+
+  ipcMain.handle(IPC_CHANNELS.REPO_PICK, async (): Promise<RepoPickResult> => {
+    const dialogOptions: Electron.OpenDialogOptions = {
+      title: 'Select Git Repository Folder',
+      properties: ['openDirectory'],
+    };
+
+    const result = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, dialogOptions)
+      : await dialog.showOpenDialog(dialogOptions);
+
+    if (result.canceled || result.filePaths.length === 0) {
+      return { ok: true, canceled: true };
+    }
+
+    const pickedPath = result.filePaths[0];
+    const inspection = await inspectGitRepository(pickedPath);
+    if (!inspection.ok) {
+      return { ok: false, error: inspection.error };
+    }
+
+    selectedRepoPath = inspection.repo.repoPath;
+    return { ok: true, canceled: false, repo: inspection.repo };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.REPO_GET_STATE, async (): Promise<RepoGetStateResult> => {
+    if (!selectedRepoPath) {
+      return { ok: true, repo: null };
+    }
+
+    const inspection = await inspectGitRepository(selectedRepoPath);
+    if (!inspection.ok) {
+      return { ok: false, error: inspection.error };
+    }
+
+    selectedRepoPath = inspection.repo.repoPath;
+    return { ok: true, repo: inspection.repo };
+  });
 
   ipcMain.on(IPC_CHANNELS.TERMINAL_INPUT, (_event, data: unknown) => {
     if (typeof data === 'string') {

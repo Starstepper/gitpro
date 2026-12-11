@@ -37,6 +37,10 @@ const api: ElectronAPI = {
       };
     },
   },
+  repo: {
+    pick: () => ipcRenderer.invoke(IPC_CHANNELS.REPO_PICK),
+    getState: () => ipcRenderer.invoke(IPC_CHANNELS.REPO_GET_STATE),
+  },
 };
 
 contextBridge.exposeInMainWorld('electronAPI', api);

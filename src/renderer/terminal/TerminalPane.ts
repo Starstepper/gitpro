@@ -4,6 +4,10 @@ import '@xterm/xterm/css/xterm.css';
 
 export interface TerminalPaneInstance {
   element: HTMLElement;
+  isRunning(): boolean;
+  insertText(text: string): void;
+  onStateChange(listener: (running: boolean) => void): () => void;
+  onCommandEntered(listener: () => void): () => void;
   focus(): void;
   destroy(): void;
 }
@@ -106,6 +110,19 @@ export function createTerminalPane(): TerminalPaneInstance {
   let resizeFrameId: number | null = null;
   let isDestroyed = false;
 
+  const stateListeners = new Set<(running: boolean) => void>();
+  const enterListeners = new Set<() => void>();
+
+  function setPtyRunning(running: boolean): void {
+    if (isPtyRunning === running) {
+      return;
+    }
+    isPtyRunning = running;
+    for (const listener of stateListeners) {
+      listener(running);
+    }
+  }
+
   terminal.attachCustomKeyEventHandler((event: KeyboardEvent) => {
     if (event.type !== 'keydown') {
       return true;
@@ -164,6 +181,11 @@ export function createTerminalPane(): TerminalPaneInstance {
   const dataDisposable = terminal.onData((data: string) => {
     if (isPtyRunning) {
       window.electronAPI.terminal.sendInput(data);
+      if (data.includes('\r') || data.includes('\n')) {
+        for (const listener of enterListeners) {
+          listener();
+        }
+      }
     }
   });
 
@@ -172,7 +194,7 @@ export function createTerminalPane(): TerminalPaneInstance {
   });
 
   const removeExitListener = window.electronAPI.terminal.onExit(({ exitCode }) => {
-    isPtyRunning = false;
+    setPtyRunning(false);
     terminal.writeln(`\r\n\x1b[33m[Git Bash exited with code ${exitCode}]\x1b[0m`);
   });
 
@@ -236,12 +258,12 @@ export function createTerminalPane(): TerminalPaneInstance {
     }
 
     if (!result.ok) {
-      isPtyRunning = false;
+      setPtyRunning(false);
       showError(result.error, result.searchedPaths, result.configuredPath);
       return;
     }
 
-    isPtyRunning = true;
+    setPtyRunning(true);
     syncSize();
     terminal.focus();
   }
@@ -293,6 +315,29 @@ export function createTerminalPane(): TerminalPaneInstance {
 
   return {
     element: root,
+    isRunning(): boolean {
+      return isPtyRunning;
+    },
+    insertText(text: string): void {
+      if (!isPtyRunning) {
+        return;
+      }
+      const withoutTrailingNewlines = text.replace(/[\r\n]+$/, '');
+      window.electronAPI.terminal.sendInput(withoutTrailingNewlines);
+      terminal.focus();
+    },
+    onStateChange(listener: (running: boolean) => void): () => void {
+      stateListeners.add(listener);
+      return () => {
+        stateListeners.delete(listener);
+      };
+    },
+    onCommandEntered(listener: () => void): () => void {
+      enterListeners.add(listener);
+      return () => {
+        enterListeners.delete(listener);
+      };
+    },
     focus(): void {
       terminal.focus();
     },
@@ -301,6 +346,8 @@ export function createTerminalPane(): TerminalPaneInstance {
       if (resizeFrameId !== null) {
         cancelAnimationFrame(resizeFrameId);
       }
+      stateListeners.clear();
+      enterListeners.clear();
       resizeObserver.disconnect();
       xtermHost.removeEventListener('contextmenu', onContextMenu);
       form.removeEventListener('submit', onFormSubmit);
