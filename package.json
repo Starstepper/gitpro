@@ -1,0 +1,25 @@
+{
+  "name": "git-graph-terminal",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows desktop app with a graphical git commit graph and interactive Git Bash terminal",
+  "main": "dist-electron/main/index.js",
+  "scripts": {
+    "dev": "concurrently -k -n vite,tsc,electron \"vite --port 5173 --strictPort\" \"tsc -p tsconfig.main.json --watch --preserveWatchOutput\" \"wait-on http-get://localhost:5173 dist-electron/main/index.js dist-electron/preload/index.js && electron . --dev\"",
+    "build": "tsc -p tsconfig.main.json && vite build",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.main.json --noEmit",
+    "lint": "tsc --noEmit && tsc -p tsconfig.main.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "concurrently": "^9.1.2",
+    "electron": "^35.1.5",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.3",
+    "wait-on": "^8.0.3"
+  },
+  "allowScripts": {
+    "electron@35.7.5": true,
+    "esbuild@0.25.12": true
+  }
+}

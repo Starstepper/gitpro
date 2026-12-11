@@ -1,0 +1,92 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #16181d;
+  color: #e6edf3;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.split-pane {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.split-pane--dragging {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.split-pane__pane {
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+}
+
+.split-pane__pane--left {
+  flex: 0 0 auto;
+}
+
+.split-pane__pane--right {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.split-pane__divider {
+  flex: 0 0 6px;
+  height: 100%;
+  cursor: col-resize;
+  background-color: #262a33;
+  position: relative;
+  transition: background-color 120ms ease;
+  outline: none;
+}
+
+.split-pane__divider::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 2px;
+  height: 36px;
+  border-radius: 1px;
+  background-color: #555e70;
+}
+
+.split-pane__divider:hover,
+.split-pane__divider:focus-visible,
+.split-pane__divider--active {
+  background-color: #3b82f6;
+}
+
+.split-pane__divider:hover::after,
+.split-pane__divider:focus-visible::after,
+.split-pane__divider--active::after {
+  background-color: #ffffff;
+}
+
+.pane-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #9aa4b2;
+  background-color: #1b1e25;
+}
