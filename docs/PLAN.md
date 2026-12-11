@@ -7,7 +7,7 @@
 - [x] **Phase 3:** Command suggestion buttons (insert text into the terminal, no auto-Enter)
 - [x] **Phase 4:** Read git history for a chosen repo and render a basic commit list
 - [x] **Phase 5:** Lane layout algorithm plus SVG graph with merges, tests included
-- [x] **Phase 6:** Auto-refresh on repo changes, branch/tag labels, HEAD highlight
+- [x] **Phase 6:** Follow terminal cwd, auto-refresh, branch/tag labels, HEAD highlight
 - [ ] **Phase 7:** Commit details, themes, performance for large repos, installer
 
 ---

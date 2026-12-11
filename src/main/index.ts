@@ -24,6 +24,14 @@ let mainWindow: BrowserWindow | null = null;
 let selectedRepoPath: string | null = null;
 let repositoryWatcher: RepositoryWatcher | null = null;
 let watcherGeneration = 0;
+let terminalRepoUpdateQueue = Promise.resolve();
+
+function clearSelectedRepository(): void {
+  selectedRepoPath = null;
+  watcherGeneration += 1;
+  repositoryWatcher?.close();
+  repositoryWatcher = null;
+}
 
 function watchSelectedRepository(repoPath: string): void {
   const generation = ++watcherGeneration;
@@ -52,6 +60,38 @@ function watchSelectedRepository(repoPath: string): void {
       console.error(`Failed to watch repository "${repoPath}":`, error);
     },
   );
+}
+
+function setRepositoryFromTerminalCwd(cwd: unknown): Promise<RepoGetStateResult> {
+  if (typeof cwd !== 'string' || cwd.trim().length === 0) {
+    return Promise.resolve({ ok: false, error: 'Terminal working directory is invalid.' });
+  }
+
+  const result = terminalRepoUpdateQueue.then(async (): Promise<RepoGetStateResult> => {
+    const inspection = await inspectGitRepository(cwd);
+    if (!inspection.ok) {
+      if (inspection.reason === 'not-repository') {
+        clearSelectedRepository();
+        return { ok: true, repo: null };
+      }
+      return { ok: false, error: inspection.error };
+    }
+
+    const nextRepoPath = inspection.repo.repoPath;
+    if (
+      !selectedRepoPath ||
+      path.resolve(selectedRepoPath).toLowerCase() !== path.resolve(nextRepoPath).toLowerCase()
+    ) {
+      selectedRepoPath = nextRepoPath;
+      watchSelectedRepository(nextRepoPath);
+    }
+    return { ok: true, repo: inspection.repo };
+  });
+  terminalRepoUpdateQueue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
 }
 
 function getConfigFilePath(): string {
@@ -161,6 +201,11 @@ function registerIpcHandlers(): void {
     selectedRepoPath = inspection.repo.repoPath;
     return { ok: true, repo: inspection.repo };
   });
+
+  ipcMain.handle(
+    IPC_CHANNELS.REPO_SET_TERMINAL_CWD,
+    (_event, cwd: unknown): Promise<RepoGetStateResult> => setRepositoryFromTerminalCwd(cwd),
+  );
 
   ipcMain.handle(
     IPC_CHANNELS.GIT_LOG,

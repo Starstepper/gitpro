@@ -112,10 +112,10 @@ themselves. Write to the PTY without a trailing newline, then focus the terminal
 - User-configurable buttons (JSON config file)
 - Buttons that depend on repo state (e.g. "Continue rebase" only during a rebase)
 
-## Open questions (resolve before building the related part)
-- How does the graph know which repository to show? Options: a folder picker,
-  or follow the terminal's current directory (e.g. via OSC 7 escape sequence set in
-  the shell prompt). Default for v1: folder picker plus "open repo from terminal cwd" later.
+## Repository selection
+- The graph follows the terminal's current directory via OSC 7 prompt updates.
+- The folder picker opens the selected repository in the terminal.
+- When the terminal leaves all Git repositories, clear the graph until it enters one.
 - Show only the current branch, or allow a toggle for all branches?
 
 ## Commands

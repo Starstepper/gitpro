@@ -56,7 +56,7 @@ function runGit(
 
 export type InspectRepoResult =
   | { ok: true; repo: RepoState }
-  | { ok: false; error: string };
+  | { ok: false; error: string; reason: 'not-repository' | 'git-not-found' };
 
 export async function inspectGitRepository(folderPath: string): Promise<InspectRepoResult> {
   const normalizedFolder = path.normalize(folderPath);
@@ -67,12 +67,14 @@ export async function inspectGitRepository(folderPath: string): Promise<InspectR
       return {
         ok: false,
         error: 'Git CLI ("git") was not found in PATH. Install Git for Windows and try again.',
+        reason: 'git-not-found',
       };
     }
 
     return {
       ok: false,
       error: `"${normalizedFolder}" is not inside a Git repository.`,
+      reason: 'not-repository',
     };
   }
 
@@ -110,6 +112,7 @@ export async function inspectGitRepository(folderPath: string): Promise<InspectR
     return {
       ok: false,
       error: 'Git CLI ("git") was not found in PATH.',
+      reason: 'git-not-found',
     };
   }
 

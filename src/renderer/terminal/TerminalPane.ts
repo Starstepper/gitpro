@@ -1,9 +1,11 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
+import { parseWorkingDirectoryUri } from './osc7';
 
 export interface TerminalPaneOptions {
   autoStart?: boolean;
+  onWorkingDirectoryChange?(cwd: string): void;
 }
 
 export interface TerminalPaneInstance {
@@ -200,6 +202,16 @@ export function createTerminalPane(
     }
   });
 
+  let lastReportedCwd: string | null = null;
+  const cwdDisposable = terminal.parser.registerOscHandler(7, (payload) => {
+    const cwd = parseWorkingDirectoryUri(payload);
+    if (cwd && cwd.toLowerCase() !== lastReportedCwd?.toLowerCase()) {
+      lastReportedCwd = cwd;
+      options.onWorkingDirectoryChange?.(cwd);
+    }
+    return true;
+  });
+
   const removeDataListener = window.electronAPI.terminal.onData((data: string) => {
     terminal.write(data);
   });
@@ -264,6 +276,7 @@ export function createTerminalPane(
   }
 
   async function startSession(): Promise<void> {
+    lastReportedCwd = null;
     showTerminal();
     ensureOpened();
     fitAddon.fit();
@@ -393,6 +406,7 @@ export function createTerminalPane(
       form.removeEventListener('submit', onFormSubmit);
       autoButton.removeEventListener('click', onAutoDetectClick);
       dataDisposable.dispose();
+      cwdDisposable.dispose();
       removeDataListener();
       removeExitListener();
       terminal.dispose();

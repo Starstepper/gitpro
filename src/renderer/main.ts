@@ -46,7 +46,12 @@ workspace.hidden = true;
 app.append(welcomeScreen, workspace);
 
 const graphPane = createGraphPane();
-const terminalPane = createTerminalPane({ autoStart: false });
+const terminalPane = createTerminalPane({
+  autoStart: false,
+  onWorkingDirectoryChange: (cwd) => {
+    void syncRepoToTerminalCwd(cwd);
+  },
+});
 
 const commandBar = createCommandBar({
   isTerminalRunning: () => terminalPane.isRunning(),
@@ -112,6 +117,40 @@ async function refreshRepository(): Promise<void> {
     graphPane.setRepo(currentRepo);
   } else if (!currentRepo) {
     graphPane.setRepo(null);
+  } else {
+    graphPane.refresh();
+  }
+}
+
+let terminalCwdGeneration = 0;
+
+async function syncRepoToTerminalCwd(cwd: string): Promise<void> {
+  const generation = ++terminalCwdGeneration;
+  const result = await window.electronAPI.repo.setTerminalCwd(cwd);
+  if (generation !== terminalCwdGeneration) {
+    return;
+  }
+  if (!result.ok) {
+    commandBar.setRepoError(result.error);
+    return;
+  }
+
+  const previousRepo = currentRepo;
+  currentRepo = result.repo;
+  commandBar.setRepo(currentRepo);
+
+  if (!currentRepo) {
+    graphPane.setRepo(null);
+    return;
+  }
+
+  if (
+    !previousRepo ||
+    currentRepo.repoPath.toLowerCase() !== previousRepo.repoPath.toLowerCase() ||
+    currentRepo.branch !== previousRepo.branch ||
+    currentRepo.isDetachedHead !== previousRepo.isDetachedHead
+  ) {
+    graphPane.setRepo(currentRepo);
   } else {
     graphPane.refresh();
   }

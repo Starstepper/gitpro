@@ -8,6 +8,25 @@ export interface PtyCallbacks {
   onExit(event: TerminalExitEvent): void;
 }
 
+function addWorkingDirectoryPromptHook(env: Record<string, string>): void {
+  const reportWorkingDirectory = [
+    '__gtt_report_cwd() {',
+    'local path',
+    'path="$(cygpath -am "$PWD")" || return',
+    'path="${path//%/%25}"',
+    'path="${path// /%20}"',
+    'path="${path//#/%23}"',
+    'path="${path//\\?/%3F}"',
+    `printf '\\033]7;file:///%s\\007' "$path"`,
+    '}',
+    '__gtt_report_cwd',
+  ].join('\n');
+  const existingPromptCommand = env['PROMPT_COMMAND'];
+  env['PROMPT_COMMAND'] = existingPromptCommand
+    ? `${reportWorkingDirectory}; ${existingPromptCommand}`
+    : reportWorkingDirectory;
+}
+
 function resolveInitialCwd(cwd?: string): string {
   if (cwd) {
     try {
@@ -46,6 +65,7 @@ export class PtyManager {
     }
     env['TERM'] = 'xterm-256color';
     env['COLORTERM'] = 'truecolor';
+    addWorkingDirectoryPromptHook(env);
 
     const spawned = pty.spawn(shellPath, ['--login', '-i'], {
       name: 'xterm-256color',
