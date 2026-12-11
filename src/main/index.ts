@@ -3,6 +3,8 @@ import path from 'path';
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import {
   IPC_CHANNELS,
+  type GitLogRequest,
+  type GitLogResult,
   type RepoGetStateResult,
   type RepoPickResult,
   type TerminalSetShellPathResult,
@@ -10,7 +12,7 @@ import {
   type TerminalStartResult,
 } from '../shared/ipc';
 import { resolveGitBashPath, writeGitBashConfig } from './gitBash';
-import { inspectGitRepository } from './gitRunner';
+import { inspectGitRepository, readGitLog } from './gitRunner';
 import { PtyManager } from './ptyManager';
 
 const DEV_SERVER_URL = 'http://localhost:5173';
@@ -34,18 +36,25 @@ function registerIpcHandlers(): void {
       }
 
       try {
-        ptyManager.start(resolution.shellPath, options.cols, options.rows, {
-          onData: (data) => {
-            if (mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.webContents.send(IPC_CHANNELS.TERMINAL_DATA, data);
-            }
+        const targetCwd = options.cwd ?? selectedRepoPath ?? undefined;
+        ptyManager.start(
+          resolution.shellPath,
+          options.cols,
+          options.rows,
+          {
+            onData: (data) => {
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send(IPC_CHANNELS.TERMINAL_DATA, data);
+              }
+            },
+            onExit: (exitEvent) => {
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send(IPC_CHANNELS.TERMINAL_EXIT, exitEvent);
+              }
+            },
           },
-          onExit: (exitEvent) => {
-            if (mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.webContents.send(IPC_CHANNELS.TERMINAL_EXIT, exitEvent);
-            }
-          },
-        });
+          targetCwd,
+        );
         return { ok: true, shellPath: resolution.shellPath };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -119,6 +128,16 @@ function registerIpcHandlers(): void {
     selectedRepoPath = inspection.repo.repoPath;
     return { ok: true, repo: inspection.repo };
   });
+
+  ipcMain.handle(
+    IPC_CHANNELS.GIT_LOG,
+    async (_event, request: GitLogRequest): Promise<GitLogResult> => {
+      if (!request || typeof request.repoPath !== 'string' || !request.repoPath.trim()) {
+        return { ok: false, error: 'No repository path provided.' };
+      }
+      return readGitLog(request.repoPath, request.limit, request.skip);
+    },
+  );
 
   ipcMain.on(IPC_CHANNELS.TERMINAL_INPUT, (_event, data: unknown) => {
     if (typeof data === 'string') {

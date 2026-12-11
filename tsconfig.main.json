@@ -9,5 +9,6 @@
     "outDir": "dist-electron",
     "noEmit": false
   },
-  "include": ["src/main/**/*", "src/preload/**/*", "src/shared/**/*"]
+  "include": ["src/main/**/*", "src/preload/**/*", "src/shared/**/*"],
+  "exclude": ["**/*.test.ts"]
 }

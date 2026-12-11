@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import {
   IPC_CHANNELS,
   type ElectronAPI,
+  type GitLogRequest,
   type TerminalExitEvent,
   type TerminalStartOptions,
 } from '../shared/ipc';
@@ -40,6 +41,10 @@ const api: ElectronAPI = {
   repo: {
     pick: () => ipcRenderer.invoke(IPC_CHANNELS.REPO_PICK),
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.REPO_GET_STATE),
+  },
+  git: {
+    getLog: (request: GitLogRequest) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GIT_LOG, request),
   },
 };
 

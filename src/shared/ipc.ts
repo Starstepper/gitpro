@@ -7,11 +7,13 @@ export const IPC_CHANNELS = {
   TERMINAL_SET_SHELL_PATH: 'terminal:set-shell-path',
   REPO_PICK: 'repo:pick',
   REPO_GET_STATE: 'repo:get-state',
+  GIT_LOG: 'git:log',
 } as const;
 
 export interface TerminalStartOptions {
   cols: number;
   rows: number;
+  cwd?: string;
 }
 
 export type TerminalStartResult =
@@ -50,6 +52,41 @@ export type RepoGetStateResult =
   | { ok: true; repo: RepoState | null }
   | { ok: false; error: string };
 
+export interface GitRef {
+  name: string;
+  kind: 'head' | 'branch' | 'remote' | 'tag';
+  isHeadTarget?: boolean;
+}
+
+export interface Commit {
+  hash: string;
+  shortHash: string;
+  parents: string[];
+  authorName: string;
+  authorEmail: string;
+  authorDate: string;
+  refs: GitRef[];
+  subject: string;
+}
+
+export interface GitLogRequest {
+  repoPath: string;
+  limit?: number;
+  skip?: number;
+}
+
+export type GitLogResult =
+  | {
+      ok: true;
+      commits: Commit[];
+      hasMore: boolean;
+      isEmptyRepo: boolean;
+    }
+  | {
+      ok: false;
+      error: string;
+    };
+
 export interface ElectronAPI {
   terminal: {
     start(options: TerminalStartOptions): Promise<TerminalStartResult>;
@@ -62,5 +99,8 @@ export interface ElectronAPI {
   repo: {
     pick(): Promise<RepoPickResult>;
     getState(): Promise<RepoGetStateResult>;
+  };
+  git: {
+    getLog(request: GitLogRequest): Promise<GitLogResult>;
   };
 }

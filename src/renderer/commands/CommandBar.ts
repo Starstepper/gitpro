@@ -7,6 +7,8 @@ import {
 
 export interface CommandBarOptions {
   isTerminalRunning(): boolean;
+  onPickRepo(): void;
+  onRefreshRepo(): void;
   onInsertCommand(text: string): void;
   onStateChangeSubscribe(listener: (running: boolean) => void): () => void;
   onCommandEnteredSubscribe(listener: () => void): () => void;
@@ -14,6 +16,8 @@ export interface CommandBarOptions {
 
 export interface CommandBarInstance {
   element: HTMLElement;
+  setRepo(repo: RepoState | null): void;
+  setRepoError(message: string | null): void;
   destroy(): void;
 }
 
@@ -52,7 +56,6 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
 
   let currentRepo: RepoState | null = null;
   let terminalRunning = options.isTerminalRunning();
-  let isDestroyed = false;
   let refreshTimerId: number | null = null;
 
   const bindings: CommandBinding[] = [];
@@ -192,41 +195,8 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     errorBanner.textContent = message;
   }
 
-  async function refreshRepoState(): Promise<void> {
-    if (!currentRepo || isDestroyed) {
-      return;
-    }
-    const result = await window.electronAPI.repo.getState();
-    if (isDestroyed) {
-      return;
-    }
-    if (!result.ok) {
-      showRepoError(result.error);
-      return;
-    }
-    showRepoError(null);
-    currentRepo = result.repo;
-    updateRepoDisplay();
-    updateButtons();
-  }
-
   const onPickRepo = (): void => {
-    void window.electronAPI.repo.pick().then((result) => {
-      if (isDestroyed) {
-        return;
-      }
-      if (!result.ok) {
-        showRepoError(result.error);
-        return;
-      }
-      if (result.canceled) {
-        return;
-      }
-      showRepoError(null);
-      currentRepo = result.repo;
-      updateRepoDisplay();
-      updateButtons();
-    });
+    options.onPickRepo();
   };
 
   pickRepoButton.addEventListener('click', onPickRepo);
@@ -249,13 +219,15 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     }
     refreshTimerId = window.setTimeout(() => {
       refreshTimerId = null;
-      void refreshRepoState();
+      options.onRefreshRepo();
     }, 300);
   });
   cleanupListeners.push(unsubEnter);
 
   const onWindowFocus = (): void => {
-    void refreshRepoState();
+    if (currentRepo) {
+      options.onRefreshRepo();
+    }
   };
   window.addEventListener('focus', onWindowFocus);
   cleanupListeners.push(() => {
@@ -267,8 +239,16 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
 
   return {
     element: root,
+    setRepo(repo: RepoState | null): void {
+      currentRepo = repo;
+      showRepoError(null);
+      updateRepoDisplay();
+      updateButtons();
+    },
+    setRepoError(message: string | null): void {
+      showRepoError(message);
+    },
     destroy(): void {
-      isDestroyed = true;
       if (refreshTimerId !== null) {
         window.clearTimeout(refreshTimerId);
       }

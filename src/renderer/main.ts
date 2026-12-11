@@ -1,25 +1,61 @@
 import './styles.css';
+import type { RepoState } from '../shared/ipc';
 import { createCommandBar } from './commands/CommandBar';
+import { createGraphPane } from './graph/GraphPane';
 import { createSplitPane } from './layout/SplitPane';
 import { createTerminalPane } from './terminal/TerminalPane';
-
-function createPlaceholderPane(label: string): HTMLElement {
-  const pane = document.createElement('section');
-  pane.className = 'pane-placeholder';
-  pane.setAttribute('aria-label', label);
-  pane.textContent = label;
-  return pane;
-}
 
 const app = document.getElementById('app');
 if (!app) {
   throw new Error('Root element #app not found');
 }
 
-const leftPane = createPlaceholderPane('Graph');
-const terminalPane = createTerminalPane();
+let currentRepo: RepoState | null = null;
+
+const welcomeScreen = document.createElement('main');
+welcomeScreen.className = 'repo-welcome';
+
+const welcomeCard = document.createElement('div');
+welcomeCard.className = 'repo-welcome__card';
+
+const welcomeTitle = document.createElement('h1');
+welcomeTitle.className = 'repo-welcome__title';
+welcomeTitle.textContent = 'GitGraphTerminal';
+
+const welcomeSubtitle = document.createElement('p');
+welcomeSubtitle.className = 'repo-welcome__subtitle';
+welcomeSubtitle.textContent =
+  'Select a Git repository to view its commit graph and open an interactive Git Bash terminal.';
+
+const welcomePickButton = document.createElement('button');
+welcomePickButton.type = 'button';
+welcomePickButton.className = 'repo-welcome__btn';
+welcomePickButton.textContent = 'Select Repo…';
+
+const welcomeError = document.createElement('p');
+welcomeError.className = 'repo-welcome__error';
+welcomeError.hidden = true;
+
+welcomeCard.append(welcomeTitle, welcomeSubtitle, welcomePickButton, welcomeError);
+welcomeScreen.appendChild(welcomeCard);
+
+const workspace = document.createElement('div');
+workspace.className = 'workspace';
+workspace.hidden = true;
+
+app.append(welcomeScreen, workspace);
+
+const graphPane = createGraphPane();
+const terminalPane = createTerminalPane({ autoStart: false });
+
 const commandBar = createCommandBar({
   isTerminalRunning: () => terminalPane.isRunning(),
+  onPickRepo: () => {
+    void pickRepository();
+  },
+  onRefreshRepo: () => {
+    void refreshRepository();
+  },
   onInsertCommand: (text) => {
     terminalPane.insertText(text);
   },
@@ -27,15 +63,71 @@ const commandBar = createCommandBar({
   onCommandEnteredSubscribe: (listener) => terminalPane.onCommandEntered(listener),
 });
 
+async function pickRepository(): Promise<void> {
+  const result = await window.electronAPI.repo.pick();
+  if (!result.ok) {
+    if (currentRepo === null) {
+      welcomeError.hidden = false;
+      welcomeError.textContent = result.error;
+    } else {
+      commandBar.setRepoError(result.error);
+    }
+    return;
+  }
+  if (result.canceled) {
+    return;
+  }
+
+  welcomeError.hidden = true;
+  currentRepo = result.repo;
+  welcomeScreen.hidden = true;
+  workspace.hidden = false;
+
+  commandBar.setRepo(currentRepo);
+  graphPane.setRepo(currentRepo);
+  void terminalPane.setWorkingDirectory(currentRepo.repoPath);
+}
+
+async function refreshRepository(): Promise<void> {
+  if (!currentRepo) {
+    return;
+  }
+  const result = await window.electronAPI.repo.getState();
+  if (!result.ok) {
+    commandBar.setRepoError(result.error);
+    return;
+  }
+  const prevBranch = currentRepo.branch;
+  const prevDetached = currentRepo.isDetachedHead;
+  const prevPath = currentRepo.repoPath;
+  currentRepo = result.repo;
+  commandBar.setRepo(currentRepo);
+
+  if (
+    currentRepo &&
+    (currentRepo.repoPath !== prevPath ||
+      currentRepo.branch !== prevBranch ||
+      currentRepo.isDetachedHead !== prevDetached)
+  ) {
+    graphPane.setRepo(currentRepo);
+  } else if (!currentRepo) {
+    graphPane.setRepo(null);
+  }
+}
+
+welcomePickButton.addEventListener('click', () => {
+  void pickRepository();
+});
+
 const rightPane = document.createElement('div');
 rightPane.className = 'right-pane';
 rightPane.append(commandBar.element, terminalPane.element);
 
 createSplitPane({
-  container: app,
-  left: leftPane,
+  container: workspace,
+  left: graphPane.element,
   right: rightPane,
   initialRatio: 0.5,
-  minLeftWidth: 180,
+  minLeftWidth: 280,
   minRightWidth: 280,
 });

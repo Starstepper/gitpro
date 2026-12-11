@@ -1,3 +1,4 @@
+import fs from 'fs';
 import os from 'os';
 import * as pty from 'node-pty';
 import type { TerminalExitEvent } from '../shared/ipc';
@@ -5,6 +6,19 @@ import type { TerminalExitEvent } from '../shared/ipc';
 export interface PtyCallbacks {
   onData(data: string): void;
   onExit(event: TerminalExitEvent): void;
+}
+
+function resolveInitialCwd(cwd?: string): string {
+  if (cwd) {
+    try {
+      if (fs.statSync(cwd).isDirectory()) {
+        return cwd;
+      }
+    } catch {
+      // Fall back to home directory if the provided directory is inaccessible.
+    }
+  }
+  return os.homedir();
 }
 
 export class PtyManager {
@@ -17,6 +31,7 @@ export class PtyManager {
     cols: number,
     rows: number,
     callbacks: PtyCallbacks,
+    cwd?: string,
   ): void {
     this.dispose();
 
@@ -36,7 +51,7 @@ export class PtyManager {
       name: 'xterm-256color',
       cols: safeCols,
       rows: safeRows,
-      cwd: os.homedir(),
+      cwd: resolveInitialCwd(cwd),
       env,
       useConpty: true,
     });

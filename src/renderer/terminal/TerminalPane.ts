@@ -2,17 +2,26 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 
+export interface TerminalPaneOptions {
+  autoStart?: boolean;
+}
+
 export interface TerminalPaneInstance {
   element: HTMLElement;
   isRunning(): boolean;
   insertText(text: string): void;
+  setWorkingDirectory(cwd: string): Promise<void>;
   onStateChange(listener: (running: boolean) => void): () => void;
   onCommandEntered(listener: () => void): () => void;
   focus(): void;
   destroy(): void;
 }
 
-export function createTerminalPane(): TerminalPaneInstance {
+export function createTerminalPane(
+  options: TerminalPaneOptions = {},
+): TerminalPaneInstance {
+  const { autoStart = true } = options;
+
   const root = document.createElement('section');
   root.className = 'terminal-pane';
   root.setAttribute('aria-label', 'Terminal');
@@ -104,7 +113,9 @@ export function createTerminalPane(): TerminalPaneInstance {
   const fitAddon = new FitAddon();
   terminal.loadAddon(fitAddon);
 
+  let isOpened = false;
   let isPtyRunning = false;
+  let currentCwd: string | undefined;
   let lastCols = 0;
   let lastRows = 0;
   let resizeFrameId: number | null = null;
@@ -226,8 +237,16 @@ export function createTerminalPane(): TerminalPaneInstance {
     formFeedback.hidden = true;
   }
 
+  function ensureOpened(): void {
+    if (!isOpened) {
+      terminal.open(xtermHost);
+      resizeObserver.observe(xtermHost);
+      isOpened = true;
+    }
+  }
+
   function syncSize(): void {
-    if (isDestroyed || xtermHost.hidden) {
+    if (isDestroyed || !isOpened || xtermHost.hidden) {
       return;
     }
     if (xtermHost.clientWidth === 0 || xtermHost.clientHeight === 0) {
@@ -246,13 +265,18 @@ export function createTerminalPane(): TerminalPaneInstance {
 
   async function startSession(): Promise<void> {
     showTerminal();
+    ensureOpened();
     fitAddon.fit();
     const cols = Math.max(1, terminal.cols);
     const rows = Math.max(1, terminal.rows);
     lastCols = cols;
     lastRows = rows;
 
-    const result = await window.electronAPI.terminal.start({ cols, rows });
+    const result = await window.electronAPI.terminal.start({
+      cols,
+      rows,
+      cwd: currentCwd,
+    });
     if (isDestroyed) {
       return;
     }
@@ -309,9 +333,10 @@ export function createTerminalPane(): TerminalPaneInstance {
     });
   });
 
-  terminal.open(xtermHost);
-  resizeObserver.observe(xtermHost);
-  void startSession();
+  if (autoStart) {
+    ensureOpened();
+    void startSession();
+  }
 
   return {
     element: root,
@@ -325,6 +350,21 @@ export function createTerminalPane(): TerminalPaneInstance {
       const withoutTrailingNewlines = text.replace(/[\r\n]+$/, '');
       window.electronAPI.terminal.sendInput(withoutTrailingNewlines);
       terminal.focus();
+    },
+    async setWorkingDirectory(cwd: string): Promise<void> {
+      const normalizedNext = cwd.toLowerCase();
+      if (isPtyRunning && currentCwd && currentCwd.toLowerCase() === normalizedNext) {
+        terminal.focus();
+        return;
+      }
+      currentCwd = cwd;
+      if (isDestroyed) {
+        return;
+      }
+      if (isOpened) {
+        terminal.reset();
+      }
+      await startSession();
     },
     onStateChange(listener: (running: boolean) => void): () => void {
       stateListeners.add(listener);

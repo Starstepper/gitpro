@@ -1,6 +1,12 @@
 import { execFile } from 'child_process';
 import path from 'path';
-import type { RepoState } from '../shared/ipc';
+import type { GitLogResult, RepoState } from '../shared/ipc';
+import { parseGitLogOutput } from './gitLogParser';
+
+const GIT_LOG_FORMAT = '%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s';
+const DEFAULT_LOG_LIMIT = 500;
+const MAX_LOG_LIMIT = 1000;
+const GIT_LOG_MAX_BUFFER = 16 * 1024 * 1024;
 
 interface ExecGitResult {
   ok: boolean;
@@ -9,17 +15,27 @@ interface ExecGitResult {
   code: number | string | null;
 }
 
-function runGit(args: readonly string[], cwd: string): Promise<ExecGitResult> {
+function runGit(
+  args: readonly string[],
+  cwd: string,
+  trimStdout = true,
+): Promise<ExecGitResult> {
   return new Promise((resolve) => {
     execFile(
       'git',
       [...args],
-      { cwd, windowsHide: true },
+      {
+        cwd,
+        encoding: 'utf8',
+        maxBuffer: GIT_LOG_MAX_BUFFER,
+        windowsHide: true,
+      },
       (error, stdout, stderr) => {
+        const out = trimStdout ? stdout.trim() : stdout;
         if (!error) {
           resolve({
             ok: true,
-            stdout: stdout.trim(),
+            stdout: out,
             stderr: stderr.trim(),
             code: 0,
           });
@@ -29,7 +45,7 @@ function runGit(args: readonly string[], cwd: string): Promise<ExecGitResult> {
         const errWithCode = error as NodeJS.ErrnoException;
         resolve({
           ok: false,
-          stdout: stdout.trim(),
+          stdout: out,
           stderr: stderr.trim() || error.message,
           code: errWithCode.code ?? null,
         });
@@ -121,5 +137,72 @@ export async function inspectGitRepository(folderPath: string): Promise<InspectR
       isDetachedHead: true,
       isEmptyRepo: true,
     },
+  };
+}
+
+export async function readGitLog(
+  repoPath: string,
+  limit = DEFAULT_LOG_LIMIT,
+  skip = 0,
+): Promise<GitLogResult> {
+  const normalizedRepo = path.normalize(repoPath);
+  const safeLimit = Math.min(MAX_LOG_LIMIT, Math.max(1, Math.floor(limit)));
+  const safeSkip = Math.max(0, Math.floor(skip));
+
+  const logResult = await runGit(
+    [
+      'log',
+      'HEAD',
+      '--topo-order',
+      `--max-count=${safeLimit + 1}`,
+      `--skip=${safeSkip}`,
+      '-z',
+      `--format=${GIT_LOG_FORMAT}`,
+    ],
+    normalizedRepo,
+    false,
+  );
+
+  if (!logResult.ok) {
+    if (logResult.code === 'ENOENT') {
+      return {
+        ok: false,
+        error: 'Git CLI ("git") was not found in PATH.',
+      };
+    }
+
+    const workTree = await runGit(['rev-parse', '--is-inside-work-tree'], normalizedRepo);
+    if (!workTree.ok) {
+      return {
+        ok: false,
+        error: `"${normalizedRepo}" is not a Git repository.`,
+      };
+    }
+
+    const headVerify = await runGit(['rev-parse', '--verify', 'HEAD'], normalizedRepo);
+    if (!headVerify.ok) {
+      return {
+        ok: true,
+        commits: [],
+        hasMore: false,
+        isEmptyRepo: true,
+      };
+    }
+
+    return {
+      ok: false,
+      error: logResult.stderr || 'Failed to read git commit history.',
+    };
+  }
+
+  const parsed = parseGitLogOutput(logResult.stdout);
+  const hasMore = parsed.length > safeLimit;
+  const commits = hasMore ? parsed.slice(0, safeLimit) : parsed;
+
+  return {
+    ok: true,
+    commits,
+    hasMore,
+    isEmptyRepo: false,
   };
 }
