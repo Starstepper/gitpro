@@ -1,7 +1,13 @@
 import type { Commit, RepoState } from '../../shared/ipc';
+import { layoutGraph } from './GraphLayout';
 
 const PAGE_SIZE = 500;
 const SCROLL_LOAD_THRESHOLD_PX = 200;
+const ROW_HEIGHT_PX = 32;
+const LANE_WIDTH_PX = 18;
+const GRAPH_X_OFFSET_PX = 10;
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const LANE_COLORS = ['#60a5fa', '#a78bfa', '#34d399', '#f472b6', '#f59e0b', '#22d3ee'];
 
 export interface GraphPaneInstance {
   element: HTMLElement;
@@ -159,12 +165,71 @@ export function createGraphPane(): GraphPaneInstance {
     return row;
   }
 
-  function renderAppendedCommits(newCommits: Commit[]): void {
+  function renderGraph(): void {
+    listRows.replaceChildren();
+
+    if (commits.length === 0) {
+      return;
+    }
+
+    const layout = layoutGraph(commits);
+    const graphWidth = Math.max(36, layout.laneCount * LANE_WIDTH_PX + 18);
+
+    const graphCanvas = document.createElementNS(SVG_NAMESPACE, 'svg');
+    graphCanvas.classList.add('commit-list__graph');
+    graphCanvas.setAttribute('aria-hidden', 'true');
+    graphCanvas.setAttribute('width', String(graphWidth));
+    graphCanvas.setAttribute('height', String(commits.length * ROW_HEIGHT_PX));
+    graphCanvas.setAttribute(
+      'viewBox',
+      `0 0 ${graphWidth} ${commits.length * ROW_HEIGHT_PX}`,
+    );
+
+    for (const edge of layout.edges) {
+      const fromX = GRAPH_X_OFFSET_PX + edge.fromLane * LANE_WIDTH_PX;
+      const toX = GRAPH_X_OFFSET_PX + edge.toLane * LANE_WIDTH_PX;
+      const fromY = edge.fromRow * ROW_HEIGHT_PX + ROW_HEIGHT_PX / 2;
+      const toY = edge.toRow * ROW_HEIGHT_PX + ROW_HEIGHT_PX / 2;
+      const midY = fromY + (toY - fromY) / 2;
+
+      const path = document.createElementNS(SVG_NAMESPACE, 'path');
+      path.setAttribute(
+        'd',
+        fromX === toX
+          ? `M ${fromX} ${fromY} L ${toX} ${toY}`
+          : `M ${fromX} ${fromY} C ${fromX} ${midY}, ${toX} ${midY}, ${toX} ${toY}`,
+      );
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', LANE_COLORS[edge.colorIndex % LANE_COLORS.length]);
+      path.setAttribute('stroke-width', '2');
+      graphCanvas.appendChild(path);
+    }
+
+    for (const node of layout.nodes) {
+      const x = GRAPH_X_OFFSET_PX + node.lane * LANE_WIDTH_PX;
+      const y = node.row * ROW_HEIGHT_PX + ROW_HEIGHT_PX / 2;
+      const dot = document.createElementNS(SVG_NAMESPACE, 'circle');
+      dot.setAttribute('cx', String(x));
+      dot.setAttribute('cy', String(y));
+      dot.setAttribute('r', '4');
+      dot.setAttribute('fill', LANE_COLORS[node.lane % LANE_COLORS.length]);
+      dot.setAttribute('stroke', '#1b1e25');
+      dot.setAttribute('stroke-width', '2');
+      graphCanvas.appendChild(dot);
+    }
+
+    listRows.style.paddingLeft = `${graphWidth}px`;
+    listRows.prepend(graphCanvas);
+
     const fragment = document.createDocumentFragment();
-    for (const commit of newCommits) {
+    for (const commit of commits) {
       fragment.appendChild(createCommitRow(commit));
     }
     listRows.appendChild(fragment);
+  }
+
+  function renderAppendedCommits(_newCommits: Commit[]): void {
+    renderGraph();
   }
 
   function showNoRepoState(): void {

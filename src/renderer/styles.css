@@ -256,8 +256,18 @@ body,
 }
 
 .commit-list__rows {
+  position: relative;
   display: flex;
   flex-direction: column;
+}
+
+.commit-list__graph {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: visible;
 }
 
 .commit-row {
@@ -266,6 +276,8 @@ body,
   align-items: center;
   gap: 12px;
   padding: 6px 12px;
+  height: 32px;
+  box-sizing: border-box;
   border-bottom: 1px solid #222630;
   font-size: 0.8125rem;
   line-height: 1.4;
