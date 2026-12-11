@@ -283,15 +283,75 @@ body,
   line-height: 1.4;
 }
 
+.commit-row--head {
+  background-color: #202b3a;
+  box-shadow: inset 3px 0 #60a5fa;
+}
+
+.commit-row__subject-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .commit-row:hover {
   background-color: #222630;
 }
 
 .commit-row__subject {
+  min-width: 0;
   color: #e6edf3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.commit-row__refs {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  max-width: 45%;
+  overflow: hidden;
+}
+
+.commit-row__ref {
+  max-width: 110px;
+  padding: 1px 5px;
+  border: 1px solid #3b4554;
+  border-radius: 4px;
+  color: #cbd5e1;
+  font-size: 0.6875rem;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.commit-row__ref--branch {
+  color: #86efac;
+  border-color: #276749;
+  background-color: #14251e;
+}
+
+.commit-row__ref--remote {
+  color: #93c5fd;
+  border-color: #2b527d;
+  background-color: #172333;
+}
+
+.commit-row__ref--tag {
+  color: #fcd34d;
+  border-color: #80621b;
+  background-color: #2a2415;
+}
+
+.commit-row__ref--head {
+  color: #ffffff;
+  border-color: #2563eb;
+  background-color: #1d4ed8;
 }
 
 .commit-row__author {

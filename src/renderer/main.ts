@@ -112,8 +112,14 @@ async function refreshRepository(): Promise<void> {
     graphPane.setRepo(currentRepo);
   } else if (!currentRepo) {
     graphPane.setRepo(null);
+  } else {
+    graphPane.refresh();
   }
 }
+
+window.electronAPI.repo.onChanged(() => {
+  void refreshRepository();
+});
 
 welcomePickButton.addEventListener('click', () => {
   void pickRepository();

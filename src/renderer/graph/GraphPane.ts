@@ -138,11 +138,33 @@ export function createGraphPane(): GraphPaneInstance {
     const row = document.createElement('div');
     row.className = 'commit-row';
     row.setAttribute('role', 'listitem');
+    const isHead = commit.refs.some((ref) => ref.isHeadTarget);
+    if (isHead) {
+      row.classList.add('commit-row--head');
+      row.setAttribute('aria-current', 'true');
+    }
+
+    const subjectWrap = document.createElement('div');
+    subjectWrap.className = 'commit-row__subject-wrap';
 
     const subject = document.createElement('span');
     subject.className = 'commit-row__subject';
     subject.textContent = commit.subject || '(no commit message)';
     subject.title = commit.subject;
+
+    const refs = document.createElement('span');
+    refs.className = 'commit-row__refs';
+    for (const ref of commit.refs) {
+      const chip = document.createElement('span');
+      chip.className = `commit-row__ref commit-row__ref--${ref.kind}`;
+      if (ref.isHeadTarget) {
+        chip.classList.add('commit-row__ref--head');
+      }
+      chip.textContent = ref.kind === 'head' ? 'HEAD' : ref.name;
+      chip.title = ref.isHeadTarget ? `${ref.name} (HEAD)` : ref.name;
+      refs.appendChild(chip);
+    }
+    subjectWrap.append(subject, refs);
 
     const author = document.createElement('span');
     author.className = 'commit-row__author';
@@ -161,7 +183,7 @@ export function createGraphPane(): GraphPaneInstance {
     hash.textContent = commit.shortHash;
     hash.title = commit.hash;
 
-    row.append(subject, author, date, hash);
+    row.append(subjectWrap, author, date, hash);
     return row;
   }
 
@@ -209,12 +231,16 @@ export function createGraphPane(): GraphPaneInstance {
       const x = GRAPH_X_OFFSET_PX + node.lane * LANE_WIDTH_PX;
       const y = node.row * ROW_HEIGHT_PX + ROW_HEIGHT_PX / 2;
       const dot = document.createElementNS(SVG_NAMESPACE, 'circle');
+      const isHead = node.commit.refs.some((ref) => ref.isHeadTarget);
       dot.setAttribute('cx', String(x));
       dot.setAttribute('cy', String(y));
-      dot.setAttribute('r', '4');
+      dot.setAttribute('r', isHead ? '5' : '4');
       dot.setAttribute('fill', LANE_COLORS[node.lane % LANE_COLORS.length]);
-      dot.setAttribute('stroke', '#1b1e25');
-      dot.setAttribute('stroke-width', '2');
+      dot.setAttribute('stroke', isHead ? '#f8fafc' : '#1b1e25');
+      dot.setAttribute('stroke-width', isHead ? '2.5' : '2');
+      if (isHead) {
+        dot.classList.add('commit-graph__head');
+      }
       graphCanvas.appendChild(dot);
     }
 

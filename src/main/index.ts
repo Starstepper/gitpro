@@ -14,6 +14,7 @@ import {
 import { resolveGitBashPath, writeGitBashConfig } from './gitBash';
 import { inspectGitRepository, readGitLog } from './gitRunner';
 import { PtyManager } from './ptyManager';
+import { watchRepository, type RepositoryWatcher } from './repoWatcher';
 
 const DEV_SERVER_URL = 'http://localhost:5173';
 const isDev = process.argv.includes('--dev');
@@ -21,6 +22,37 @@ const isDev = process.argv.includes('--dev');
 const ptyManager = new PtyManager();
 let mainWindow: BrowserWindow | null = null;
 let selectedRepoPath: string | null = null;
+let repositoryWatcher: RepositoryWatcher | null = null;
+let watcherGeneration = 0;
+
+function watchSelectedRepository(repoPath: string): void {
+  const generation = ++watcherGeneration;
+  repositoryWatcher?.close();
+  repositoryWatcher = null;
+
+  void watchRepository(
+    repoPath,
+    () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC_CHANNELS.REPO_CHANGED);
+      }
+    },
+    (error) => {
+      console.error(`Repository watcher error for "${repoPath}":`, error);
+    },
+  ).then(
+    (watcher) => {
+      if (generation !== watcherGeneration) {
+        watcher.close();
+        return;
+      }
+      repositoryWatcher = watcher;
+    },
+    (error: unknown) => {
+      console.error(`Failed to watch repository "${repoPath}":`, error);
+    },
+  );
+}
 
 function getConfigFilePath(): string {
   return path.join(app.getPath('userData'), 'config.json');
@@ -112,6 +144,7 @@ function registerIpcHandlers(): void {
     }
 
     selectedRepoPath = inspection.repo.repoPath;
+    watchSelectedRepository(selectedRepoPath);
     return { ok: true, canceled: false, repo: inspection.repo };
   });
 
@@ -195,6 +228,9 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  watcherGeneration += 1;
+  repositoryWatcher?.close();
+  repositoryWatcher = null;
   ptyManager.dispose();
 });
 

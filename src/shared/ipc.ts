@@ -7,6 +7,7 @@ export const IPC_CHANNELS = {
   TERMINAL_SET_SHELL_PATH: 'terminal:set-shell-path',
   REPO_PICK: 'repo:pick',
   REPO_GET_STATE: 'repo:get-state',
+  REPO_CHANGED: 'repo:changed',
   GIT_LOG: 'git:log',
 } as const;
 
@@ -99,6 +100,7 @@ export interface ElectronAPI {
   repo: {
     pick(): Promise<RepoPickResult>;
     getState(): Promise<RepoGetStateResult>;
+    onChanged(listener: () => void): () => void;
   };
   git: {
     getLog(request: GitLogRequest): Promise<GitLogResult>;

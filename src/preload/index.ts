@@ -41,6 +41,15 @@ const api: ElectronAPI = {
   repo: {
     pick: () => ipcRenderer.invoke(IPC_CHANNELS.REPO_PICK),
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.REPO_GET_STATE),
+    onChanged: (listener: () => void) => {
+      const handler = (): void => {
+        listener();
+      };
+      ipcRenderer.on(IPC_CHANNELS.REPO_CHANGED, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.REPO_CHANGED, handler);
+      };
+    },
   },
   git: {
     getLog: (request: GitLogRequest) =>
