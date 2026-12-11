@@ -9,7 +9,8 @@
     "build": "tsc -p tsconfig.main.json && vite build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.main.json --noEmit",
-    "lint": "tsc --noEmit && tsc -p tsconfig.main.json --noEmit"
+    "lint": "tsc --noEmit && tsc -p tsconfig.main.json --noEmit",
+    "dist": "npm run build && set \"PATH=%PATH%;%CD%\\node_modules\\node-pty\\deps\\winpty\\src\\shared\" && electron-builder --win nsis --publish never"
   },
   "dependencies": {
     "@xterm/addon-fit": "^0.11.0",
@@ -20,10 +21,38 @@
     "@types/node": "^22.10.2",
     "concurrently": "^9.1.2",
     "electron": "^35.1.5",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.8.2",
     "vite": "^6.2.3",
     "vitest": "^4.1.0",
     "wait-on": "^8.0.3"
+  },
+  "build": {
+    "appId": "com.gitgraphterminal.app",
+    "productName": "GitGraphTerminal",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/node-pty/**/*"
+    ],
+    "publish": null,
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
   },
   "allowScripts": {
     "electron@35.7.5": true,

@@ -3,6 +3,7 @@ import path from 'path';
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import {
   IPC_CHANNELS,
+  type GitCommitDetailsRequest,
   type GitLogRequest,
   type GitLogResult,
   type RepoGetStateResult,
@@ -12,7 +13,7 @@ import {
   type TerminalStartResult,
 } from '../shared/ipc';
 import { resolveGitBashPath, writeGitBashConfig } from './gitBash';
-import { inspectGitRepository, readGitLog } from './gitRunner';
+import { inspectGitRepository, readGitCommitDetails, readGitLog } from './gitRunner';
 import { PtyManager } from './ptyManager';
 import { watchRepository, type RepositoryWatcher } from './repoWatcher';
 
@@ -214,6 +215,21 @@ function registerIpcHandlers(): void {
         return { ok: false, error: 'No repository path provided.' };
       }
       return readGitLog(request.repoPath, request.limit, request.skip);
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.GIT_COMMIT_DETAILS,
+    async (_event, request: GitCommitDetailsRequest) => {
+      if (
+        !request ||
+        typeof request.repoPath !== 'string' ||
+        !request.repoPath.trim() ||
+        typeof request.hash !== 'string'
+      ) {
+        return { ok: false, error: 'Invalid commit details request.' };
+      }
+      return readGitCommitDetails(request.repoPath, request.hash);
     },
   );
 

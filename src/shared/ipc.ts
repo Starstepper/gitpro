@@ -10,6 +10,7 @@ export const IPC_CHANNELS = {
   REPO_SET_TERMINAL_CWD: 'repo:set-terminal-cwd',
   REPO_CHANGED: 'repo:changed',
   GIT_LOG: 'git:log',
+  GIT_COMMIT_DETAILS: 'git:commit-details',
 } as const;
 
 export interface TerminalStartOptions {
@@ -77,6 +78,15 @@ export interface GitLogRequest {
   skip?: number;
 }
 
+export interface GitCommitDetailsRequest {
+  repoPath: string;
+  hash: string;
+}
+
+export type GitCommitDetailsResult =
+  | { ok: true; message: string }
+  | { ok: false; error: string };
+
 export type GitLogResult =
   | {
       ok: true;
@@ -106,5 +116,6 @@ export interface ElectronAPI {
   };
   git: {
     getLog(request: GitLogRequest): Promise<GitLogResult>;
+    getCommitDetails(request: GitCommitDetailsRequest): Promise<GitCommitDetailsResult>;
   };
 }

@@ -26,6 +26,7 @@ export function layoutGraph(commits: readonly Commit[]): GraphLayout {
   const laneByCommit = new Map<string, number>();
   const activeCommitByLane: Array<string | null> = [];
   const commitIndex = new Map(commits.map((commit, index) => [commit.hash, index]));
+  let laneCount = 1;
 
   function laneForCommit(commitHash: string): number {
     const knownLane = laneByCommit.get(commitHash);
@@ -43,6 +44,7 @@ export function layoutGraph(commits: readonly Commit[]): GraphLayout {
     const lane = unusedLane >= 0 ? unusedLane : activeCommitByLane.length;
     activeCommitByLane[lane] = commitHash;
     laneByCommit.set(commitHash, lane);
+    laneCount = Math.max(laneCount, lane + 1);
     return lane;
   }
 
@@ -68,6 +70,7 @@ export function layoutGraph(commits: readonly Commit[]): GraphLayout {
 
       laneByCommit.set(parentHash, parentLane);
       activeCommitByLane[parentLane] = parentHash;
+      laneCount = Math.max(laneCount, parentLane + 1);
 
       if (parentRow !== undefined) {
         edges.push({
@@ -84,10 +87,6 @@ export function layoutGraph(commits: readonly Commit[]): GraphLayout {
   return {
     nodes,
     edges,
-    laneCount: Math.max(
-      1,
-      ...nodes.map((node) => node.lane + 1),
-      ...edges.map((edge) => Math.max(edge.fromLane + 1, edge.toLane + 1)),
-    ),
+    laneCount,
   };
 }

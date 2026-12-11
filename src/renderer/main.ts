@@ -52,6 +52,8 @@ const terminalPane = createTerminalPane({
     void syncRepoToTerminalCwd(cwd);
   },
 });
+terminalPane.setTheme(graphPane.getTheme());
+graphPane.onThemeChange((theme) => terminalPane.setTheme(theme));
 
 const commandBar = createCommandBar({
   isTerminalRunning: () => terminalPane.isRunning(),

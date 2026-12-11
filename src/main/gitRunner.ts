@@ -1,6 +1,6 @@
 import { execFile } from 'child_process';
 import path from 'path';
-import type { GitLogResult, RepoState } from '../shared/ipc';
+import type { GitCommitDetailsResult, GitLogResult, RepoState } from '../shared/ipc';
 import { parseGitLogOutput } from './gitLogParser';
 
 const GIT_LOG_FORMAT = '%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s';
@@ -207,5 +207,31 @@ export async function readGitLog(
     commits,
     hasMore,
     isEmptyRepo: false,
+  };
+}
+
+export async function readGitCommitDetails(
+  repoPath: string,
+  hash: string,
+): Promise<GitCommitDetailsResult> {
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(hash)) {
+    return { ok: false, error: 'Invalid commit hash.' };
+  }
+
+  const result = await runGit(
+    ['show', '-s', '--format=%B', hash],
+    path.normalize(repoPath),
+    false,
+  );
+  if (!result.ok) {
+    if (result.code === 'ENOENT') {
+      return { ok: false, error: 'Git CLI ("git") was not found in PATH.' };
+    }
+    return { ok: false, error: result.stderr || 'Failed to read commit details.' };
+  }
+
+  return {
+    ok: true,
+    message: result.stdout.replace(/(?:\r?\n)+$/, ''),
   };
 }
