@@ -1,8 +1,95 @@
+import fs from 'fs';
 import path from 'path';
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, ipcMain } from 'electron';
+import {
+  IPC_CHANNELS,
+  type TerminalSetShellPathResult,
+  type TerminalStartOptions,
+  type TerminalStartResult,
+} from '../shared/ipc';
+import { resolveGitBashPath, writeGitBashConfig } from './gitBash';
+import { PtyManager } from './ptyManager';
 
 const DEV_SERVER_URL = 'http://localhost:5173';
 const isDev = process.argv.includes('--dev');
+
+const ptyManager = new PtyManager();
+let mainWindow: BrowserWindow | null = null;
+
+function getConfigFilePath(): string {
+  return path.join(app.getPath('userData'), 'config.json');
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.handle(
+    IPC_CHANNELS.TERMINAL_START,
+    (_event, options: TerminalStartOptions): TerminalStartResult => {
+      const resolution = resolveGitBashPath(getConfigFilePath());
+      if (!resolution.ok) {
+        return resolution;
+      }
+
+      try {
+        ptyManager.start(resolution.shellPath, options.cols, options.rows, {
+          onData: (data) => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send(IPC_CHANNELS.TERMINAL_DATA, data);
+            }
+          },
+          onExit: (exitEvent) => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send(IPC_CHANNELS.TERMINAL_EXIT, exitEvent);
+            }
+          },
+        });
+        return { ok: true, shellPath: resolution.shellPath };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return {
+          ok: false,
+          error: `Failed to start Git Bash at "${resolution.shellPath}": ${message}`,
+          configuredPath: resolution.shellPath,
+          searchedPaths: [resolution.shellPath],
+        };
+      }
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.TERMINAL_SET_SHELL_PATH,
+    (_event, shellPath: string | null): TerminalSetShellPathResult => {
+      const configPath = getConfigFilePath();
+      if (shellPath === null || shellPath.trim().length === 0) {
+        writeGitBashConfig(configPath, null);
+        return { ok: true };
+      }
+
+      const normalized = path.normalize(shellPath.trim());
+      try {
+        if (!fs.statSync(normalized).isFile()) {
+          return { ok: false, error: `"${normalized}" is not a file.` };
+        }
+      } catch {
+        return { ok: false, error: `File not found at "${normalized}".` };
+      }
+
+      writeGitBashConfig(configPath, normalized);
+      return { ok: true };
+    },
+  );
+
+  ipcMain.on(IPC_CHANNELS.TERMINAL_INPUT, (_event, data: unknown) => {
+    if (typeof data === 'string') {
+      ptyManager.write(data);
+    }
+  });
+
+  ipcMain.on(IPC_CHANNELS.TERMINAL_RESIZE, (_event, cols: unknown, rows: unknown) => {
+    if (typeof cols === 'number' && typeof rows === 'number') {
+      ptyManager.resize(cols, rows);
+    }
+  });
+}
 
 function createMainWindow(): void {
   const win = new BrowserWindow({
@@ -15,8 +102,17 @@ function createMainWindow(): void {
       preload: path.join(__dirname, '..', 'preload', 'index.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
+      sandbox: false,
     },
+  });
+
+  mainWindow = win;
+
+  win.on('closed', () => {
+    ptyManager.dispose();
+    if (mainWindow === win) {
+      mainWindow = null;
+    }
   });
 
   if (isDev) {
@@ -27,6 +123,7 @@ function createMainWindow(): void {
 }
 
 app.whenReady().then(() => {
+  registerIpcHandlers();
   createMainWindow();
 
   app.on('activate', () => {
@@ -34,6 +131,10 @@ app.whenReady().then(() => {
       createMainWindow();
     }
   });
+});
+
+app.on('before-quit', () => {
+  ptyManager.dispose();
 });
 
 app.on('window-all-closed', () => {

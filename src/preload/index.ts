@@ -1,6 +1,42 @@
-import { contextBridge } from 'electron';
-import type { ElectronAPI } from '../shared/ipc';
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import {
+  IPC_CHANNELS,
+  type ElectronAPI,
+  type TerminalExitEvent,
+  type TerminalStartOptions,
+} from '../shared/ipc';
 
-const api: ElectronAPI = {};
+const api: ElectronAPI = {
+  terminal: {
+    start: (options: TerminalStartOptions) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_START, options),
+    setShellPath: (shellPath: string | null) =>
+      ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_SET_SHELL_PATH, shellPath),
+    sendInput: (data: string) => {
+      ipcRenderer.send(IPC_CHANNELS.TERMINAL_INPUT, data);
+    },
+    resize: (cols: number, rows: number) => {
+      ipcRenderer.send(IPC_CHANNELS.TERMINAL_RESIZE, cols, rows);
+    },
+    onData: (listener: (data: string) => void) => {
+      const handler = (_event: IpcRendererEvent, data: string): void => {
+        listener(data);
+      };
+      ipcRenderer.on(IPC_CHANNELS.TERMINAL_DATA, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.TERMINAL_DATA, handler);
+      };
+    },
+    onExit: (listener: (event: TerminalExitEvent) => void) => {
+      const handler = (_event: IpcRendererEvent, event: TerminalExitEvent): void => {
+        listener(event);
+      };
+      ipcRenderer.on(IPC_CHANNELS.TERMINAL_EXIT, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.TERMINAL_EXIT, handler);
+      };
+    },
+  },
+};
 
 contextBridge.exposeInMainWorld('electronAPI', api);

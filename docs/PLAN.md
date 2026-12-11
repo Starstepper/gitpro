@@ -3,8 +3,8 @@
 ## Roadmap & Phase Status
 
 - [x] **Phase 1:** Electron skeleton, split-pane window with draggable divider
-- [ ] **Phase 2:** Git Bash terminal working in the right pane (`xterm.js` + `node-pty`) *(next)*
-- [ ] **Phase 3:** Command suggestion buttons (insert text into the terminal, no auto-Enter)
+- [x] **Phase 2:** Git Bash terminal working in the right pane (`xterm.js` + `node-pty`)
+- [ ] **Phase 3:** Command suggestion buttons (insert text into the terminal, no auto-Enter) *(next)*
 - [ ] **Phase 4:** Read git history for a chosen repo and render a basic commit list
 - [ ] **Phase 5:** Lane layout algorithm plus SVG graph with merges, tests included
 - [ ] **Phase 6:** Auto-refresh on repo changes, branch/tag labels, HEAD highlight

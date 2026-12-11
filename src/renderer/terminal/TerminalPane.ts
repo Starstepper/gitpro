@@ -1,0 +1,315 @@
+import { FitAddon } from '@xterm/addon-fit';
+import { Terminal } from '@xterm/xterm';
+import '@xterm/xterm/css/xterm.css';
+
+export interface TerminalPaneInstance {
+  element: HTMLElement;
+  focus(): void;
+  destroy(): void;
+}
+
+export function createTerminalPane(): TerminalPaneInstance {
+  const root = document.createElement('section');
+  root.className = 'terminal-pane';
+  root.setAttribute('aria-label', 'Terminal');
+
+  const xtermHost = document.createElement('div');
+  xtermHost.className = 'terminal-pane__xterm';
+
+  const errorPanel = document.createElement('div');
+  errorPanel.className = 'terminal-pane__error';
+  errorPanel.hidden = true;
+
+  const errorTitle = document.createElement('h2');
+  errorTitle.className = 'terminal-pane__error-title';
+  errorTitle.textContent = 'Git Bash Not Found';
+
+  const errorMessage = document.createElement('p');
+  errorMessage.className = 'terminal-pane__error-message';
+
+  const form = document.createElement('form');
+  form.className = 'terminal-pane__config-form';
+
+  const pathLabel = document.createElement('label');
+  pathLabel.className = 'terminal-pane__config-label';
+  pathLabel.textContent = 'Path to Git Bash (bash.exe):';
+
+  const pathInput = document.createElement('input');
+  pathInput.type = 'text';
+  pathInput.className = 'terminal-pane__config-input';
+  pathInput.placeholder = 'C:\\Program Files\\Git\\bin\\bash.exe';
+  pathLabel.appendChild(pathInput);
+
+  const actions = document.createElement('div');
+  actions.className = 'terminal-pane__config-actions';
+
+  const saveButton = document.createElement('button');
+  saveButton.type = 'submit';
+  saveButton.className = 'terminal-pane__btn terminal-pane__btn--primary';
+  saveButton.textContent = 'Save & Retry';
+
+  const autoButton = document.createElement('button');
+  autoButton.type = 'button';
+  autoButton.className = 'terminal-pane__btn';
+  autoButton.textContent = 'Auto-Detect';
+
+  const formFeedback = document.createElement('p');
+  formFeedback.className = 'terminal-pane__config-feedback';
+  formFeedback.hidden = true;
+
+  actions.append(saveButton, autoButton);
+  form.append(pathLabel, actions, formFeedback);
+
+  const searchedList = document.createElement('ul');
+  searchedList.className = 'terminal-pane__searched-list';
+
+  errorPanel.append(errorTitle, errorMessage, form, searchedList);
+  root.append(xtermHost, errorPanel);
+
+  const terminal = new Terminal({
+    cursorBlink: true,
+    fontFamily: "'Cascadia Mono', 'Consolas', 'Courier New', monospace",
+    fontSize: 14,
+    lineHeight: 1.25,
+    scrollback: 5000,
+    theme: {
+      background: '#1b1e25',
+      foreground: '#e6edf3',
+      cursor: '#e6edf3',
+      cursorAccent: '#1b1e25',
+      selectionBackground: 'rgba(59, 130, 246, 0.35)',
+      black: '#1f2430',
+      red: '#f87171',
+      green: '#4ade80',
+      yellow: '#facc15',
+      blue: '#60a5fa',
+      magenta: '#c084fc',
+      cyan: '#22d3ee',
+      white: '#e6edf3',
+      brightBlack: '#6b7280',
+      brightRed: '#fca5a5',
+      brightGreen: '#86efac',
+      brightYellow: '#fde047',
+      brightBlue: '#93c5fd',
+      brightMagenta: '#d8b4fe',
+      brightCyan: '#67e8f9',
+      brightWhite: '#ffffff',
+    },
+  });
+
+  const fitAddon = new FitAddon();
+  terminal.loadAddon(fitAddon);
+
+  let isPtyRunning = false;
+  let lastCols = 0;
+  let lastRows = 0;
+  let resizeFrameId: number | null = null;
+  let isDestroyed = false;
+
+  terminal.attachCustomKeyEventHandler((event: KeyboardEvent) => {
+    if (event.type !== 'keydown') {
+      return true;
+    }
+
+    if (event.ctrlKey && !event.altKey) {
+      const key = event.key.toLowerCase();
+      if (key === 'c' && (event.shiftKey || terminal.hasSelection())) {
+        const selection = terminal.getSelection();
+        if (selection) {
+          void navigator.clipboard.writeText(selection).catch(() => undefined);
+          terminal.clearSelection();
+        }
+        return false;
+      }
+
+      if (key === 'v' && event.shiftKey) {
+        event.preventDefault();
+        void navigator.clipboard
+          .readText()
+          .then((text) => {
+            if (text && isPtyRunning) {
+              terminal.paste(text);
+            }
+          })
+          .catch(() => undefined);
+        return false;
+      }
+    }
+
+    return true;
+  });
+
+  const onContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+    if (terminal.hasSelection()) {
+      const selection = terminal.getSelection();
+      if (selection) {
+        void navigator.clipboard.writeText(selection).catch(() => undefined);
+        terminal.clearSelection();
+      }
+      return;
+    }
+
+    void navigator.clipboard
+      .readText()
+      .then((text) => {
+        if (text && isPtyRunning) {
+          terminal.paste(text);
+        }
+      })
+      .catch(() => undefined);
+  };
+  xtermHost.addEventListener('contextmenu', onContextMenu);
+
+  const dataDisposable = terminal.onData((data: string) => {
+    if (isPtyRunning) {
+      window.electronAPI.terminal.sendInput(data);
+    }
+  });
+
+  const removeDataListener = window.electronAPI.terminal.onData((data: string) => {
+    terminal.write(data);
+  });
+
+  const removeExitListener = window.electronAPI.terminal.onExit(({ exitCode }) => {
+    isPtyRunning = false;
+    terminal.writeln(`\r\n\x1b[33m[Git Bash exited with code ${exitCode}]\x1b[0m`);
+  });
+
+  function showError(message: string, searchedPaths: string[], configuredPath?: string): void {
+    errorPanel.hidden = false;
+    xtermHost.hidden = true;
+    errorMessage.textContent = message;
+    if (configuredPath) {
+      pathInput.value = configuredPath;
+    }
+    searchedList.replaceChildren();
+    if (searchedPaths.length > 0) {
+      const heading = document.createElement('li');
+      heading.className = 'terminal-pane__searched-heading';
+      heading.textContent = 'Checked paths:';
+      searchedList.appendChild(heading);
+
+      for (const candidate of searchedPaths) {
+        const item = document.createElement('li');
+        item.textContent = candidate;
+        searchedList.appendChild(item);
+      }
+    }
+  }
+
+  function showTerminal(): void {
+    errorPanel.hidden = true;
+    xtermHost.hidden = false;
+    formFeedback.hidden = true;
+  }
+
+  function syncSize(): void {
+    if (isDestroyed || xtermHost.hidden) {
+      return;
+    }
+    if (xtermHost.clientWidth === 0 || xtermHost.clientHeight === 0) {
+      return;
+    }
+    fitAddon.fit();
+    if (
+      isPtyRunning &&
+      (terminal.cols !== lastCols || terminal.rows !== lastRows)
+    ) {
+      lastCols = terminal.cols;
+      lastRows = terminal.rows;
+      window.electronAPI.terminal.resize(terminal.cols, terminal.rows);
+    }
+  }
+
+  async function startSession(): Promise<void> {
+    showTerminal();
+    fitAddon.fit();
+    const cols = Math.max(1, terminal.cols);
+    const rows = Math.max(1, terminal.rows);
+    lastCols = cols;
+    lastRows = rows;
+
+    const result = await window.electronAPI.terminal.start({ cols, rows });
+    if (isDestroyed) {
+      return;
+    }
+
+    if (!result.ok) {
+      isPtyRunning = false;
+      showError(result.error, result.searchedPaths, result.configuredPath);
+      return;
+    }
+
+    isPtyRunning = true;
+    syncSize();
+    terminal.focus();
+  }
+
+  const onFormSubmit = (event: SubmitEvent): void => {
+    event.preventDefault();
+    const enteredPath = pathInput.value.trim();
+    if (!enteredPath) {
+      formFeedback.hidden = false;
+      formFeedback.textContent = 'Please enter a path to bash.exe.';
+      return;
+    }
+
+    void window.electronAPI.terminal.setShellPath(enteredPath).then((res) => {
+      if (!res.ok) {
+        formFeedback.hidden = false;
+        formFeedback.textContent = res.error ?? 'Invalid path.';
+        return;
+      }
+      formFeedback.hidden = true;
+      void startSession();
+    });
+  };
+
+  const onAutoDetectClick = (): void => {
+    void window.electronAPI.terminal.setShellPath(null).then(() => {
+      pathInput.value = '';
+      formFeedback.hidden = true;
+      void startSession();
+    });
+  };
+
+  form.addEventListener('submit', onFormSubmit);
+  autoButton.addEventListener('click', onAutoDetectClick);
+
+  const resizeObserver = new ResizeObserver(() => {
+    if (resizeFrameId !== null) {
+      cancelAnimationFrame(resizeFrameId);
+    }
+    resizeFrameId = requestAnimationFrame(() => {
+      resizeFrameId = null;
+      syncSize();
+    });
+  });
+
+  terminal.open(xtermHost);
+  resizeObserver.observe(xtermHost);
+  void startSession();
+
+  return {
+    element: root,
+    focus(): void {
+      terminal.focus();
+    },
+    destroy(): void {
+      isDestroyed = true;
+      if (resizeFrameId !== null) {
+        cancelAnimationFrame(resizeFrameId);
+      }
+      resizeObserver.disconnect();
+      xtermHost.removeEventListener('contextmenu', onContextMenu);
+      form.removeEventListener('submit', onFormSubmit);
+      autoButton.removeEventListener('click', onAutoDetectClick);
+      dataDisposable.dispose();
+      removeDataListener();
+      removeExitListener();
+      terminal.dispose();
+      root.remove();
+    },
+  };
+}

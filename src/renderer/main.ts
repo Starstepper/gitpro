@@ -1,5 +1,6 @@
 import './styles.css';
 import { createSplitPane } from './layout/SplitPane';
+import { createTerminalPane } from './terminal/TerminalPane';
 
 function createPlaceholderPane(label: string): HTMLElement {
   const pane = document.createElement('section');
@@ -15,13 +16,13 @@ if (!app) {
 }
 
 const leftPane = createPlaceholderPane('Graph');
-const rightPane = createPlaceholderPane('Terminal');
+const terminalPane = createTerminalPane();
 
 createSplitPane({
   container: app,
   left: leftPane,
-  right: rightPane,
+  right: terminalPane.element,
   initialRatio: 0.5,
   minLeftWidth: 180,
-  minRightWidth: 180,
+  minRightWidth: 240,
 });
