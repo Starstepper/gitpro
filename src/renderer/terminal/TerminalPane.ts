@@ -217,6 +217,18 @@ export function createTerminalPane(
       return true;
     }
 
+    if (
+      event.code === 'Space' &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      isPtyRunning
+    ) {
+      event.preventDefault();
+      window.electronAPI.terminal.sendInput(' ');
+      return false;
+    }
+
     if (event.ctrlKey && !event.altKey) {
       const key = event.key.toLowerCase();
       if (key === 'c' && (event.shiftKey || terminal.hasSelection())) {
