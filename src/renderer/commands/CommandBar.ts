@@ -11,6 +11,7 @@ export interface CommandBarOptions {
   onOpenRecentRepo(repoPath: string): void;
   onRefreshRepo(): void;
   onInsertCommand(text: string): void;
+  onRunCommand(text: string): void;
   onStateChangeSubscribe(listener: (running: boolean) => void): () => void;
   onCommandEnteredSubscribe(listener: () => void): () => void;
 }
@@ -148,7 +149,11 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       if (!resolution.enabled) {
         return;
       }
-      options.onInsertCommand(resolution.text);
+      if (command.runOnClick) {
+        options.onRunCommand(resolution.text);
+      } else {
+        options.onInsertCommand(resolution.text);
+      }
     };
 
     button.addEventListener('click', onClick);

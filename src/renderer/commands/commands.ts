@@ -18,6 +18,7 @@ export interface CommandDefinition {
   label: string;
   template: string;
   params: readonly CommandParamDef[];
+  runOnClick?: boolean;
   dangerous?: boolean;
   dangerDescription?: string;
 }
@@ -28,12 +29,14 @@ export const COMMANDS: readonly CommandDefinition[] = [
     label: 'Status',
     template: 'git status',
     params: [],
+    runOnClick: true,
   },
   {
     id: 'branches',
     label: 'Branches',
     template: 'git branch',
     params: [],
+    runOnClick: true,
   },
   {
     id: 'interactive-rebase',

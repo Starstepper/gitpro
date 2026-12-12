@@ -13,6 +13,7 @@ export interface TerminalPaneInstance {
   element: HTMLElement;
   isRunning(): boolean;
   insertText(text: string): void;
+  runCommand(text: string): void;
   setWorkingDirectory(cwd: string): Promise<void>;
   onStateChange(listener: (running: boolean) => void): () => void;
   onCommandEntered(listener: () => void): () => void;
@@ -415,6 +416,14 @@ export function createTerminalPane(
       }
       const withoutTrailingNewlines = text.replace(/[\r\n]+$/, '');
       window.electronAPI.terminal.sendInput(withoutTrailingNewlines);
+      terminal.focus();
+    },
+    runCommand(text: string): void {
+      if (!isPtyRunning) {
+        return;
+      }
+      const command = text.replace(/[\r\n]+$/, '');
+      window.electronAPI.terminal.sendInput(`\x01\x0b${command}\r`);
       terminal.focus();
     },
     async setWorkingDirectory(cwd: string): Promise<void> {

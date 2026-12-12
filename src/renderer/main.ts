@@ -70,6 +70,9 @@ const commandBar = createCommandBar({
   onInsertCommand: (text) => {
     terminalPane.insertText(text);
   },
+  onRunCommand: (text) => {
+    terminalPane.runCommand(text);
+  },
   onStateChangeSubscribe: (listener) => terminalPane.onStateChange(listener),
   onCommandEnteredSubscribe: (listener) => terminalPane.onCommandEntered(listener),
 });
