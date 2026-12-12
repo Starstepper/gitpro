@@ -9,6 +9,17 @@ import {
 } from '../shared/ipc';
 
 const api: ElectronAPI = {
+  app: {
+    onShowAbout: (listener: () => void) => {
+      const handler = (): void => {
+        listener();
+      };
+      ipcRenderer.on(IPC_CHANNELS.APP_SHOW_ABOUT, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.APP_SHOW_ABOUT, handler);
+      };
+    },
+  },
   terminal: {
     start: (options: TerminalStartOptions) =>
       ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_START, options),

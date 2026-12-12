@@ -16,6 +16,7 @@ export const IPC_CHANNELS = {
   GIT_BRANCHES: 'git:branches',
   GIT_DELETE_BRANCH: 'git:delete-branch',
   GIT_REMOTE_BRANCHES: 'git:remote-branches',
+  APP_SHOW_ABOUT: 'app:show-about',
 } as const;
 
 export interface TerminalStartOptions {
@@ -126,6 +127,9 @@ export type GitDeleteBranchResult =
   | { ok: false; error: string };
 
 export interface ElectronAPI {
+  app: {
+    onShowAbout(listener: () => void): () => void;
+  };
   terminal: {
     start(options: TerminalStartOptions): Promise<TerminalStartResult>;
     setShellPath(shellPath: string | null): Promise<TerminalSetShellPathResult>;

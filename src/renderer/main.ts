@@ -101,6 +101,7 @@ const commandBar = createCommandBar({
   onStateChangeSubscribe: (listener) => terminalPane.onStateChange(listener),
   onCommandEnteredSubscribe: (listener) => terminalPane.onCommandEntered(listener),
 });
+window.electronAPI.app.onShowAbout(() => commandBar.showAbout());
 
 function activateRepository(repo: RepoState): void {
   welcomeError.hidden = true;

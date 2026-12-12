@@ -12,7 +12,8 @@ their local branch name. Local branches can be deleted after confirmation, and
 the menu can insert a command to delete branches merged into `main`.
 Remote rebase runs `git fetch` before prompting for a branch; the selected
 rebase command is inserted for review. Other suggestions are inserted for
-review before you run them.
+review before you run them. **Help → About** shows the app version, build date,
+and build target.
 
 ## Requirements
 

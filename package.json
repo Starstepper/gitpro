@@ -1,6 +1,6 @@
 {
   "name": "git-graph-terminal",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Windows desktop app with a graphical git commit graph and interactive Git Bash terminal",
   "main": "dist-electron/main/index.js",
