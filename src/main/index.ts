@@ -16,6 +16,7 @@ import {
 } from '../shared/ipc';
 import { resolveGitBashPath, writeGitBashConfig } from './gitBash';
 import {
+  deleteGitBranch,
   inspectGitRepository,
   readGitBranches,
   readGitCommitDetails,
@@ -361,6 +362,19 @@ function registerIpcHandlers(): void {
         return { ok: false, error: 'No repository path provided.' };
       }
       return readGitBranches(repoPath);
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.GIT_DELETE_BRANCH,
+    async (_event, repoPath: unknown, branch: unknown) => {
+      if (typeof repoPath !== 'string' || !repoPath.trim()) {
+        return { ok: false, error: 'No repository path provided.' };
+      }
+      if (typeof branch !== 'string' || !branch.trim()) {
+        return { ok: false, error: 'No local branch name provided.' };
+      }
+      return deleteGitBranch(repoPath, branch);
     },
   );
 

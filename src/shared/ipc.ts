@@ -14,6 +14,7 @@ export const IPC_CHANNELS = {
   GIT_LOG: 'git:log',
   GIT_COMMIT_DETAILS: 'git:commit-details',
   GIT_BRANCHES: 'git:branches',
+  GIT_DELETE_BRANCH: 'git:delete-branch',
   GIT_REMOTE_BRANCHES: 'git:remote-branches',
 } as const;
 
@@ -120,6 +121,10 @@ export type GitBranchesResult =
   | { ok: true; branches: GitBranches }
   | { ok: false; error: string };
 
+export type GitDeleteBranchResult =
+  | { ok: true }
+  | { ok: false; error: string };
+
 export interface ElectronAPI {
   terminal: {
     start(options: TerminalStartOptions): Promise<TerminalStartResult>;
@@ -141,6 +146,7 @@ export interface ElectronAPI {
     getLog(request: GitLogRequest): Promise<GitLogResult>;
     getCommitDetails(request: GitCommitDetailsRequest): Promise<GitCommitDetailsResult>;
     getBranches(repoPath: string): Promise<GitBranchesResult>;
+    deleteBranch(repoPath: string, branch: string): Promise<GitDeleteBranchResult>;
     getRemoteBranches(repoPath: string): Promise<GitRemoteBranchesResult>;
   };
 }

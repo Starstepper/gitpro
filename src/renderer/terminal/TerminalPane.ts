@@ -160,6 +160,7 @@ export function createTerminalPane(
 
   const terminal = new Terminal({
     cursorBlink: true,
+    disableStdin: false,
     fontFamily: "'Cascadia Mono', 'Consolas', 'Courier New', monospace",
     fontSize: 14,
     lineHeight: 1.25,

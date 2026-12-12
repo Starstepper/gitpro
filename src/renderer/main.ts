@@ -80,6 +80,12 @@ const commandBar = createCommandBar({
     }
     return result.branches;
   },
+  onDeleteBranch: async (repoPath, branch) => {
+    const result = await window.electronAPI.git.deleteBranch(repoPath, branch);
+    if (!result.ok) {
+      throw new Error(result.error);
+    }
+  },
   onFetchRemoteBranches: async () => {
     const repoPath = currentRepo?.repoPath;
     if (!repoPath) {

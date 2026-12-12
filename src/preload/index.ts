@@ -64,6 +64,8 @@ const api: ElectronAPI = {
       ipcRenderer.invoke(IPC_CHANNELS.GIT_COMMIT_DETAILS, request),
     getBranches: (repoPath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.GIT_BRANCHES, repoPath),
+    deleteBranch: (repoPath: string, branch: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.GIT_DELETE_BRANCH, repoPath, branch),
     getRemoteBranches: (repoPath: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.GIT_REMOTE_BRANCHES, repoPath),
   },

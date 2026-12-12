@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCheckoutBranchCommand,
+  CLEAN_MERGED_BRANCHES_COMMAND,
   REMOTE_REBASE_COMMAND,
   resolveCommand,
 } from './commands';
@@ -46,6 +47,14 @@ describe('remote rebase command', () => {
     it('quotes shell-special branch names', () => {
       expect(buildCheckoutBranchCommand('origin/topic;echo', true)).toBe(
         "git checkout 'topic;echo'",
+      );
+    });
+  });
+
+  describe('merged branch cleanup command', () => {
+    it('deletes merged local branches other than main and the current branch', () => {
+      expect(CLEAN_MERGED_BRANCHES_COMMAND).toBe(
+        "git branch --merged main | grep -vE '^\\*|^[[:space:]]*main$' | xargs -r -n 1 git branch -d",
       );
     });
   });

@@ -1,6 +1,7 @@
 import type { GitBranches, RepoState } from '../../shared/ipc';
 import {
   buildCheckoutBranchCommand,
+  CLEAN_MERGED_BRANCHES_COMMAND,
   COMMANDS,
   REMOTE_REBASE_COMMAND,
   resolveCommand,
@@ -16,6 +17,7 @@ export interface CommandBarOptions {
   onRunCommand(text: string): void;
   onFetchRemoteBranches(): Promise<string[]>;
   onGetBranches(repoPath: string): Promise<GitBranches>;
+  onDeleteBranch(repoPath: string, branch: string): Promise<void>;
   onStateChangeSubscribe(listener: (running: boolean) => void): () => void;
   onCommandEnteredSubscribe(listener: () => void): () => void;
 }
@@ -163,6 +165,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     let branchesMenu: HTMLDivElement | null = null;
     let branchesMenuList: HTMLDivElement | null = null;
     let createBranchOption: HTMLButtonElement | null = null;
+    let cleanMergedBranchesOption: HTMLButtonElement | null = null;
     if (isRebaseDropdown) {
       button.setAttribute('aria-haspopup', 'true');
       button.setAttribute('aria-expanded', 'false');
@@ -203,11 +206,21 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       createBranchOption.className = 'command-bar__branch-create';
       createBranchOption.textContent = 'Create new branch';
       createBranchOption.title = 'Insert git branch -m feature/ into the terminal';
+      cleanMergedBranchesOption = document.createElement('button');
+      cleanMergedBranchesOption.type = 'button';
+      cleanMergedBranchesOption.className = 'command-bar__branch-create';
+      cleanMergedBranchesOption.textContent = 'Delete branches merged into main';
+      cleanMergedBranchesOption.title = `Insert ${CLEAN_MERGED_BRANCHES_COMMAND}`;
       const separator = document.createElement('div');
       separator.className = 'command-bar__branch-separator';
       branchesMenuList = document.createElement('div');
       branchesMenuList.className = 'command-bar__branch-list';
-      branchesMenu.append(createBranchOption, separator, branchesMenuList);
+      branchesMenu.append(
+        createBranchOption,
+        cleanMergedBranchesOption,
+        separator,
+        branchesMenuList,
+      );
       group.classList.add('command-bar__item--dropdown');
     }
 
@@ -300,6 +313,18 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       createBranchOption.addEventListener('click', onCreateBranch);
       cleanupListeners.push(() => {
         createBranchOption?.removeEventListener('click', onCreateBranch);
+      });
+    }
+    if (cleanMergedBranchesOption && branchesMenu) {
+      const onCleanMergedBranches = (): void => {
+        branchesMenu!.hidden = true;
+        button.setAttribute('aria-expanded', 'false');
+        branchMenuGeneration += 1;
+        options.onInsertCommand(CLEAN_MERGED_BRANCHES_COMMAND);
+      };
+      cleanMergedBranchesOption.addEventListener('click', onCleanMergedBranches);
+      cleanupListeners.push(() => {
+        cleanMergedBranchesOption?.removeEventListener('click', onCleanMergedBranches);
       });
     }
 
@@ -435,6 +460,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     isRemote: boolean,
     currentBranch: string | null,
     onSelectBranch: (branch: string, isRemote: boolean) => void,
+    onDeleteBranch: (branch: string, deleteButton: HTMLButtonElement) => void,
   ): void {
     const section = document.createElement('section');
     section.className = 'command-bar__branch-section';
@@ -485,10 +511,75 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
           : commandTitle;
       item.disabled = !terminalRunning || !currentRepo;
       item.addEventListener('click', () => onSelectBranch(branch, isRemote));
-      section.appendChild(item);
+      if (isRemote) {
+        section.appendChild(item);
+      } else {
+        const row = document.createElement('div');
+        row.className = 'command-bar__branch-row';
+        row.appendChild(item);
+
+        const deleteButton = document.createElement('button');
+        deleteButton.type = 'button';
+        deleteButton.className = 'command-bar__branch-delete';
+        deleteButton.textContent = 'Delete';
+        deleteButton.setAttribute('aria-label', `Delete local branch ${branch}`);
+        deleteButton.disabled =
+          isCurrentBranch || !terminalRunning || !currentRepo;
+        deleteButton.title = isCurrentBranch
+          ? 'Cannot delete the checked-out branch'
+          : `Delete local branch ${branch}`;
+        deleteButton.addEventListener('click', () => {
+          onDeleteBranch(branch, deleteButton);
+        });
+        row.appendChild(deleteButton);
+        section.appendChild(row);
+      }
     }
 
     container.appendChild(section);
+  }
+
+  async function deleteLocalBranch(
+    branch: string,
+    repoPath: string,
+    deleteButton: HTMLButtonElement,
+    content: HTMLElement,
+    menu: HTMLElement,
+    menuButton: HTMLButtonElement,
+  ): Promise<void> {
+    const confirmed = window.confirm(
+      `Delete local branch "${branch}"?\n\nThis does not delete the remote branch. Git will refuse if the branch has unmerged commits.`,
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    const repo = currentRepo;
+    if (!repo || repo.repoPath.toLowerCase() !== repoPath.toLowerCase()) {
+      showRepoError('The selected repository changed; branch deletion canceled.');
+      return;
+    }
+    if (repo.branch === branch) {
+      showRepoError('Cannot delete the currently checked-out branch.');
+      return;
+    }
+
+    deleteButton.disabled = true;
+    try {
+      await options.onDeleteBranch(repoPath, branch);
+      showRepoError(null);
+      if (
+        !menu.hidden &&
+        currentRepo?.repoPath.toLowerCase() === repoPath.toLowerCase()
+      ) {
+        await loadBranches(content, menu, repoPath, menuButton);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      showRepoError(message);
+      deleteButton.disabled =
+        !terminalRunning || !currentRepo || currentRepo.branch === branch;
+    }
   }
 
   async function loadBranches(
@@ -522,6 +613,19 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
         branchMenuGeneration += 1;
         options.onInsertCommand(buildCheckoutBranchCommand(branch, isRemote));
       };
+      const onDeleteBranch = (
+        branch: string,
+        deleteButton: HTMLButtonElement,
+      ): void => {
+        void deleteLocalBranch(
+          branch,
+          repoPath,
+          deleteButton,
+          content,
+          menu,
+          button,
+        );
+      };
       appendBranchSection(
         content,
         'Local',
@@ -529,6 +633,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
         false,
         repo.branch,
         onSelectBranch,
+        onDeleteBranch,
       );
       appendBranchSection(
         content,
@@ -537,6 +642,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
         true,
         repo.branch,
         onSelectBranch,
+        onDeleteBranch,
       );
     } catch (error) {
       if (

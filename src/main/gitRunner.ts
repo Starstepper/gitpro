@@ -3,6 +3,7 @@ import path from 'path';
 import type {
   GitCommitDetailsResult,
   GitBranchesResult,
+  GitDeleteBranchResult,
   GitLogResult,
   GitRemoteBranchesResult,
   RepoState,
@@ -306,4 +307,26 @@ export async function readGitBranches(repoPath: string): Promise<GitBranchesResu
   }
 
   return { ok: true, branches };
+}
+
+export async function deleteGitBranch(
+  repoPath: string,
+  branch: string,
+): Promise<GitDeleteBranchResult> {
+  const result = await runGit(
+    ['branch', '-d', '--', branch],
+    path.normalize(repoPath),
+  );
+  if (!result.ok) {
+    if (result.code === 'ENOENT') {
+      return { ok: false, error: 'Git CLI ("git") was not found in PATH.' };
+    }
+
+    return {
+      ok: false,
+      error: result.stderr || `Failed to delete local branch "${branch}".`,
+    };
+  }
+
+  return { ok: true };
 }

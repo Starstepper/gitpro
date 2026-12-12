@@ -7,7 +7,8 @@ repositories, and offers command suggestions. Status runs immediately. The
 Branches dropdown lists local and remote branches and offers
 to insert `git branch -m feature/` to start creating a branch. Selecting a
 branch inserts a `git checkout <branch>` command for review; remote refs use
-their local branch name.
+their local branch name. Local branches can be deleted after confirmation, and
+the menu can insert a command to delete branches merged into `main`.
 Remote rebase runs `git fetch` before prompting for a branch; the selected
 rebase command is inserted for review. Other suggestions are inserted for
 review before you run them.

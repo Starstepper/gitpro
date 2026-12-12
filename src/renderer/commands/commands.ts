@@ -95,6 +95,9 @@ export const REMOTE_REBASE_COMMAND: CommandDefinition = {
   ],
 };
 
+export const CLEAN_MERGED_BRANCHES_COMMAND =
+  "git branch --merged main | grep -vE '^\\*|^[[:space:]]*main$' | xargs -r -n 1 git branch -d";
+
 export function buildCheckoutBranchCommand(branch: string, isRemote: boolean): string {
   const checkoutBranch = isRemote ? branch.slice(branch.indexOf('/') + 1) : branch;
   return `git checkout ${quoteShellArgument(checkoutBranch)}`;

@@ -648,6 +648,39 @@ body,
   min-width: 0;
 }
 
+.command-bar__branch-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.command-bar__branch-row .command-bar__branch-item {
+  width: 0;
+  flex: 1 1 auto;
+}
+
+.command-bar__branch-delete {
+  flex: 0 0 auto;
+  padding: 3px 6px;
+  border: 1px solid var(--color-danger-border);
+  border-radius: 4px;
+  background-color: var(--color-danger-background);
+  color: var(--color-danger-text);
+  font: inherit;
+  font-size: 0.6875rem;
+  cursor: pointer;
+}
+
+.command-bar__branch-delete:hover:not(:disabled) {
+  background-color: var(--color-danger-strong);
+}
+
+.command-bar__branch-delete:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .command-bar__branch-heading {
   margin: 4px 8px;
   color: var(--color-text-secondary);
