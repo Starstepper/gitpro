@@ -7,6 +7,8 @@ export const IPC_CHANNELS = {
   TERMINAL_SET_SHELL_PATH: 'terminal:set-shell-path',
   REPO_PICK: 'repo:pick',
   REPO_GET_STATE: 'repo:get-state',
+  REPO_GET_RECENT: 'repo:get-recent',
+  REPO_OPEN_RECENT: 'repo:open-recent',
   REPO_SET_TERMINAL_CWD: 'repo:set-terminal-cwd',
   REPO_CHANGED: 'repo:changed',
   GIT_LOG: 'git:log',
@@ -53,6 +55,10 @@ export type RepoPickResult =
 
 export type RepoGetStateResult =
   | { ok: true; repo: RepoState | null }
+  | { ok: false; error: string };
+
+export type RepoRecentResult =
+  | { ok: true; repositories: RepoState[] }
   | { ok: false; error: string };
 
 export interface GitRef {
@@ -111,6 +117,8 @@ export interface ElectronAPI {
   repo: {
     pick(): Promise<RepoPickResult>;
     getState(): Promise<RepoGetStateResult>;
+    getRecent(): Promise<RepoRecentResult>;
+    openRecent(repoPath: string): Promise<RepoPickResult>;
     setTerminalCwd(cwd: string): Promise<RepoGetStateResult>;
     onChanged(listener: () => void): () => void;
   };

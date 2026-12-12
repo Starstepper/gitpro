@@ -28,8 +28,8 @@
     "wait-on": "^8.0.3"
   },
   "build": {
-    "appId": "com.gitgraphterminal.app",
-    "productName": "GitGraphTerminal",
+    "appId": "com.gitpro.app",
+    "productName": "Git Pro",
     "directories": {
       "output": "release"
     },

@@ -8,6 +8,8 @@ import {
   type GitLogResult,
   type RepoGetStateResult,
   type RepoPickResult,
+  type RepoRecentResult,
+  type RepoState,
   type TerminalSetShellPathResult,
   type TerminalStartOptions,
   type TerminalStartResult,
@@ -16,6 +18,10 @@ import { resolveGitBashPath, writeGitBashConfig } from './gitBash';
 import { inspectGitRepository, readGitCommitDetails, readGitLog } from './gitRunner';
 import { PtyManager } from './ptyManager';
 import { watchRepository, type RepositoryWatcher } from './repoWatcher';
+import {
+  addRecentRepository,
+  MAX_RECENT_REPOSITORIES,
+} from './recentRepositories';
 
 const DEV_SERVER_URL = 'http://localhost:5173';
 const isDev = process.argv.includes('--dev');
@@ -26,6 +32,72 @@ let selectedRepoPath: string | null = null;
 let repositoryWatcher: RepositoryWatcher | null = null;
 let watcherGeneration = 0;
 let terminalRepoUpdateQueue = Promise.resolve();
+let recentRepoPaths: string[] = [];
+
+function getRecentRepositoriesFilePath(): string {
+  return path.join(app.getPath('userData'), 'recent-repositories.json');
+}
+
+function loadRecentRepositoryPaths(): void {
+  try {
+    const contents = fs.readFileSync(getRecentRepositoriesFilePath(), 'utf8');
+    const parsed: unknown = JSON.parse(contents);
+    if (
+      !Array.isArray(parsed) ||
+      !parsed.every((repoPath): repoPath is string => typeof repoPath === 'string')
+    ) {
+      throw new Error('Recent repository history has an invalid format.');
+    }
+    recentRepoPaths = parsed.slice(0, MAX_RECENT_REPOSITORIES);
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      recentRepoPaths = [];
+      return;
+    }
+    console.error('Failed to load recent repository history:', error);
+    recentRepoPaths = [];
+  }
+}
+
+function rememberRepository(repoPath: string): void {
+  recentRepoPaths = addRecentRepository(recentRepoPaths, repoPath);
+  try {
+    const filePath = getRecentRepositoriesFilePath();
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(recentRepoPaths, null, 2), 'utf8');
+  } catch (error) {
+    console.error('Failed to save recent repository history:', error);
+  }
+}
+
+async function getRecentRepositoryStates(): Promise<RepoRecentResult> {
+  const repositories: RepoState[] = [];
+  const validPaths: string[] = [];
+
+  for (const repoPath of recentRepoPaths) {
+    const inspection = await inspectGitRepository(repoPath);
+    if (!inspection.ok) {
+      if (inspection.reason === 'git-not-found') {
+        return { ok: false, error: inspection.error };
+      }
+      continue;
+    }
+    repositories.push(inspection.repo);
+    validPaths.push(inspection.repo.repoPath);
+  }
+
+  if (validPaths.length !== recentRepoPaths.length) {
+    recentRepoPaths = validPaths;
+    try {
+      const filePath = getRecentRepositoriesFilePath();
+      fs.writeFileSync(filePath, JSON.stringify(recentRepoPaths, null, 2), 'utf8');
+    } catch (error) {
+      console.error('Failed to update recent repository history:', error);
+    }
+  }
+
+  return { ok: true, repositories };
+}
 
 function clearSelectedRepository(): void {
   selectedRepoPath = null;
@@ -79,6 +151,7 @@ function setRepositoryFromTerminalCwd(cwd: unknown): Promise<RepoGetStateResult>
     }
 
     const nextRepoPath = inspection.repo.repoPath;
+    rememberRepository(nextRepoPath);
     if (
       !selectedRepoPath ||
       path.resolve(selectedRepoPath).toLowerCase() !== path.resolve(nextRepoPath).toLowerCase()
@@ -185,9 +258,41 @@ function registerIpcHandlers(): void {
     }
 
     selectedRepoPath = inspection.repo.repoPath;
+    rememberRepository(selectedRepoPath);
     watchSelectedRepository(selectedRepoPath);
     return { ok: true, canceled: false, repo: inspection.repo };
   });
+
+  ipcMain.handle(IPC_CHANNELS.REPO_GET_RECENT, (): Promise<RepoRecentResult> =>
+    getRecentRepositoryStates(),
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.REPO_OPEN_RECENT,
+    async (_event, repoPath: unknown): Promise<RepoPickResult> => {
+      if (typeof repoPath !== 'string' || !repoPath.trim()) {
+        return { ok: false, error: 'Invalid recent repository path.' };
+      }
+      const requestedPath = path.resolve(repoPath).toLowerCase();
+      if (
+        !recentRepoPaths.some(
+          (candidate) => path.resolve(candidate).toLowerCase() === requestedPath,
+        )
+      ) {
+        return { ok: false, error: 'This repository is no longer in recent history.' };
+      }
+
+      const inspection = await inspectGitRepository(repoPath);
+      if (!inspection.ok) {
+        return { ok: false, error: inspection.error };
+      }
+
+      selectedRepoPath = inspection.repo.repoPath;
+      rememberRepository(selectedRepoPath);
+      watchSelectedRepository(selectedRepoPath);
+      return { ok: true, canceled: false, repo: inspection.repo };
+    },
+  );
 
   ipcMain.handle(IPC_CHANNELS.REPO_GET_STATE, async (): Promise<RepoGetStateResult> => {
     if (!selectedRepoPath) {
@@ -252,7 +357,7 @@ function createMainWindow(): void {
     height: 800,
     minWidth: 720,
     minHeight: 480,
-    title: 'GitGraphTerminal',
+    title: 'Git Pro',
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'index.js'),
       contextIsolation: true,
@@ -278,8 +383,28 @@ function createMainWindow(): void {
 }
 
 app.whenReady().then(() => {
-  registerIpcHandlers();
-  createMainWindow();
+  loadRecentRepositoryPaths();
+  void getRecentRepositoryStates()
+    .then(
+      (result) => {
+        if (!result.ok) {
+          console.error('Failed to restore recent repository history:', result.error);
+          return;
+        }
+        const lastRepo = result.repositories[0];
+        if (lastRepo) {
+          selectedRepoPath = lastRepo.repoPath;
+          watchSelectedRepository(lastRepo.repoPath);
+        }
+      },
+      (error: unknown) => {
+        console.error('Failed to restore recent repository history:', error);
+      },
+    )
+    .then(() => {
+      registerIpcHandlers();
+      createMainWindow();
+    });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

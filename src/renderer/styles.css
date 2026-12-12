@@ -563,6 +563,17 @@ body,
   color: var(--color-warning);
 }
 
+.command-bar__recent-repos {
+  min-width: 0;
+  max-width: 220px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-input);
+  color: var(--color-text);
+  font-size: 0.8125rem;
+}
+
 .command-bar__buttons {
   display: flex;
   flex-wrap: wrap;

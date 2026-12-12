@@ -8,6 +8,7 @@ import {
 export interface CommandBarOptions {
   isTerminalRunning(): boolean;
   onPickRepo(): void;
+  onOpenRecentRepo(repoPath: string): void;
   onRefreshRepo(): void;
   onInsertCommand(text: string): void;
   onStateChangeSubscribe(listener: (running: boolean) => void): () => void;
@@ -17,6 +18,7 @@ export interface CommandBarOptions {
 export interface CommandBarInstance {
   element: HTMLElement;
   setRepo(repo: RepoState | null): void;
+  setRecentRepos(repositories: RepoState[]): void;
   setRepoError(message: string | null): void;
   destroy(): void;
 }
@@ -34,6 +36,14 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   const repoSection = document.createElement('div');
   repoSection.className = 'command-bar__repo';
 
+  const recentRepos = document.createElement('select');
+  recentRepos.className = 'command-bar__recent-repos';
+  recentRepos.setAttribute('aria-label', 'Recently opened repositories');
+  const recentPlaceholder = document.createElement('option');
+  recentPlaceholder.value = '';
+  recentPlaceholder.textContent = 'Recent repositories…';
+  recentRepos.appendChild(recentPlaceholder);
+
   const pickRepoButton = document.createElement('button');
   pickRepoButton.type = 'button';
   pickRepoButton.className = 'command-bar__btn command-bar__repo-btn';
@@ -43,7 +53,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   repoStatus.className = 'command-bar__repo-status';
   repoStatus.textContent = 'No repo selected';
 
-  repoSection.append(pickRepoButton, repoStatus);
+  repoSection.append(recentRepos, pickRepoButton, repoStatus);
 
   const buttonsRow = document.createElement('div');
   buttonsRow.className = 'command-bar__buttons';
@@ -150,6 +160,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   }
 
   function updateRepoDisplay(): void {
+    recentRepos.value = currentRepo?.repoPath ?? '';
     if (!currentRepo) {
       repoStatus.textContent = 'No repo selected';
       repoStatus.removeAttribute('title');
@@ -199,9 +210,18 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     options.onPickRepo();
   };
 
+  const onRecentRepoChange = (): void => {
+    const repoPath = recentRepos.value;
+    if (repoPath) {
+      options.onOpenRecentRepo(repoPath);
+    }
+  };
+
   pickRepoButton.addEventListener('click', onPickRepo);
+  recentRepos.addEventListener('change', onRecentRepoChange);
   cleanupListeners.push(() => {
     pickRepoButton.removeEventListener('click', onPickRepo);
+    recentRepos.removeEventListener('change', onRecentRepoChange);
   });
 
   const unsubRunning = options.onStateChangeSubscribe((running) => {
@@ -244,6 +264,18 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       showRepoError(null);
       updateRepoDisplay();
       updateButtons();
+    },
+    setRecentRepos(repositories: RepoState[]): void {
+      recentRepos.replaceChildren(recentPlaceholder);
+      for (const repo of repositories) {
+        const option = document.createElement('option');
+        option.value = repo.repoPath;
+        const branch = repo.isDetachedHead ? 'detached HEAD' : repo.branch ?? 'unknown';
+        option.textContent = `${repo.repoName} (${branch})`;
+        option.title = repo.repoPath;
+        recentRepos.appendChild(option);
+      }
+      updateRepoDisplay();
     },
     setRepoError(message: string | null): void {
       showRepoError(message);

@@ -1,4 +1,4 @@
-# Project: GitGraphTerminal (working name)
+# Project: Git Pro (working name)
 
 ## Goal
 A Windows desktop app with one large window split into two panes:

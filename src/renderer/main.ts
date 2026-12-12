@@ -20,7 +20,7 @@ welcomeCard.className = 'repo-welcome__card';
 
 const welcomeTitle = document.createElement('h1');
 welcomeTitle.className = 'repo-welcome__title';
-welcomeTitle.textContent = 'GitGraphTerminal';
+welcomeTitle.textContent = 'Git Pro';
 
 const welcomeSubtitle = document.createElement('p');
 welcomeSubtitle.className = 'repo-welcome__subtitle';
@@ -44,6 +44,7 @@ workspace.className = 'workspace';
 workspace.hidden = true;
 
 app.append(welcomeScreen, workspace);
+welcomeScreen.hidden = true;
 
 const graphPane = createGraphPane();
 const terminalPane = createTerminalPane({
@@ -60,6 +61,9 @@ const commandBar = createCommandBar({
   onPickRepo: () => {
     void pickRepository();
   },
+  onOpenRecentRepo: (repoPath) => {
+    void openRecentRepository(repoPath);
+  },
   onRefreshRepo: () => {
     void refreshRepository();
   },
@@ -69,6 +73,32 @@ const commandBar = createCommandBar({
   onStateChangeSubscribe: (listener) => terminalPane.onStateChange(listener),
   onCommandEnteredSubscribe: (listener) => terminalPane.onCommandEntered(listener),
 });
+
+function activateRepository(repo: RepoState): void {
+  welcomeError.hidden = true;
+  currentRepo = repo;
+  welcomeScreen.hidden = true;
+  workspace.hidden = false;
+
+  commandBar.setRepo(currentRepo);
+  graphPane.setRepo(currentRepo);
+  void terminalPane.setWorkingDirectory(currentRepo.repoPath);
+}
+
+async function refreshRecentRepositories(): Promise<void> {
+  const result = await window.electronAPI.repo.getRecent();
+  if (!result.ok) {
+    if (currentRepo) {
+      commandBar.setRepoError(result.error);
+    } else {
+      welcomeError.hidden = false;
+      welcomeError.textContent = result.error;
+    }
+    return;
+  }
+  commandBar.setRepoError(null);
+  commandBar.setRecentRepos(result.repositories);
+}
 
 async function pickRepository(): Promise<void> {
   const result = await window.electronAPI.repo.pick();
@@ -85,14 +115,22 @@ async function pickRepository(): Promise<void> {
     return;
   }
 
-  welcomeError.hidden = true;
-  currentRepo = result.repo;
-  welcomeScreen.hidden = true;
-  workspace.hidden = false;
+  activateRepository(result.repo);
+  void refreshRecentRepositories();
+}
 
-  commandBar.setRepo(currentRepo);
-  graphPane.setRepo(currentRepo);
-  void terminalPane.setWorkingDirectory(currentRepo.repoPath);
+async function openRecentRepository(repoPath: string): Promise<void> {
+  const result = await window.electronAPI.repo.openRecent(repoPath);
+  if (!result.ok) {
+    commandBar.setRepoError(result.error);
+    void refreshRecentRepositories();
+    return;
+  }
+  if (result.canceled) {
+    return;
+  }
+  activateRepository(result.repo);
+  void refreshRecentRepositories();
 }
 
 async function refreshRepository(): Promise<void> {
@@ -140,6 +178,7 @@ async function syncRepoToTerminalCwd(cwd: string): Promise<void> {
   const previousRepo = currentRepo;
   currentRepo = result.repo;
   commandBar.setRepo(currentRepo);
+  void refreshRecentRepositories();
 
   if (!currentRepo) {
     graphPane.setRepo(null);
@@ -178,3 +217,23 @@ createSplitPane({
   minLeftWidth: 280,
   minRightWidth: 280,
 });
+
+async function initializeRepository(): Promise<void> {
+  await refreshRecentRepositories();
+  const result = await window.electronAPI.repo.getState();
+  if (!result.ok) {
+    welcomeError.hidden = false;
+    welcomeError.textContent = result.error;
+    welcomeScreen.hidden = false;
+    return;
+  }
+
+  if (result.repo) {
+    activateRepository(result.repo);
+    return;
+  }
+
+  welcomeScreen.hidden = false;
+}
+
+void initializeRepository();

@@ -42,6 +42,9 @@ const api: ElectronAPI = {
   repo: {
     pick: () => ipcRenderer.invoke(IPC_CHANNELS.REPO_PICK),
     getState: () => ipcRenderer.invoke(IPC_CHANNELS.REPO_GET_STATE),
+    getRecent: () => ipcRenderer.invoke(IPC_CHANNELS.REPO_GET_RECENT),
+    openRecent: (repoPath: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.REPO_OPEN_RECENT, repoPath),
     setTerminalCwd: (cwd: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.REPO_SET_TERMINAL_CWD, cwd),
     onChanged: (listener: () => void) => {
