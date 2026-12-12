@@ -15,7 +15,12 @@ import {
   type TerminalStartResult,
 } from '../shared/ipc';
 import { resolveGitBashPath, writeGitBashConfig } from './gitBash';
-import { inspectGitRepository, readGitCommitDetails, readGitLog } from './gitRunner';
+import {
+  inspectGitRepository,
+  readGitCommitDetails,
+  readGitLog,
+  readRemoteBranches,
+} from './gitRunner';
 import { PtyManager } from './ptyManager';
 import { watchRepository, type RepositoryWatcher } from './repoWatcher';
 import {
@@ -335,6 +340,16 @@ function registerIpcHandlers(): void {
         return { ok: false, error: 'Invalid commit details request.' };
       }
       return readGitCommitDetails(request.repoPath, request.hash);
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.GIT_REMOTE_BRANCHES,
+    async (_event, repoPath: unknown) => {
+      if (typeof repoPath !== 'string' || !repoPath.trim()) {
+        return { ok: false, error: 'No repository path provided.' };
+      }
+      return readRemoteBranches(repoPath);
     },
   );
 

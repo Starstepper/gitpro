@@ -11,6 +11,10 @@ export type CommandParamDef =
   | {
       name: string;
       kind: 'branch';
+    }
+  | {
+      name: string;
+      kind: 'remote-branch';
     };
 
 export interface CommandDefinition {
@@ -37,6 +41,18 @@ export const COMMANDS: readonly CommandDefinition[] = [
     template: 'git branch',
     params: [],
     runOnClick: true,
+  },
+  {
+    id: 'pull',
+    label: 'Pull',
+    template: 'git pull',
+    params: [],
+  },
+  {
+    id: 'push',
+    label: 'Push',
+    template: 'git push',
+    params: [],
   },
   {
     id: 'interactive-rebase',
@@ -67,10 +83,23 @@ export const COMMANDS: readonly CommandDefinition[] = [
   },
 ];
 
+export const REMOTE_REBASE_COMMAND: CommandDefinition = {
+  id: 'remote-rebase',
+  label: 'Rebase onto remote branch',
+  template: 'git rebase <branch>',
+  params: [
+    {
+      name: 'branch',
+      kind: 'remote-branch',
+    },
+  ],
+};
+
 export interface CommandResolutionContext {
   terminalRunning: boolean;
   repo: RepoState | null;
   numberValues: Readonly<Record<string, number | null>>;
+  branchValues?: Readonly<Record<string, string>>;
 }
 
 export type CommandResolution =
@@ -125,6 +154,13 @@ export function resolveCommand(
         return { enabled: false, reason, tooltip: reason };
       }
       text = text.split(placeholder).join(context.repo.branch);
+    } else if (param.kind === 'remote-branch') {
+      const branch = context.branchValues?.[param.name];
+      if (!branch) {
+        const reason = `Select a remote branch for ${param.name}.`;
+        return { enabled: false, reason, tooltip: reason };
+      }
+      text = text.split(placeholder).join(quoteShellArgument(branch));
     }
   }
 
@@ -142,4 +178,11 @@ export function resolveCommand(
     text,
     tooltip,
   };
+}
+
+function quoteShellArgument(value: string): string {
+  if (/^[A-Za-z0-9._/-]+$/.test(value)) {
+    return value;
+  }
+  return `'${value.replace(/'/g, "'\\''")}'`;
 }

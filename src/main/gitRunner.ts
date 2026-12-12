@@ -1,6 +1,11 @@
 import { execFile } from 'child_process';
 import path from 'path';
-import type { GitCommitDetailsResult, GitLogResult, RepoState } from '../shared/ipc';
+import type {
+  GitCommitDetailsResult,
+  GitLogResult,
+  GitRemoteBranchesResult,
+  RepoState,
+} from '../shared/ipc';
 import { parseGitLogOutput } from './gitLogParser';
 
 const GIT_LOG_FORMAT = '%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s';
@@ -234,4 +239,29 @@ export async function readGitCommitDetails(
     ok: true,
     message: result.stdout.replace(/(?:\r?\n)+$/, ''),
   };
+}
+
+export async function readRemoteBranches(repoPath: string): Promise<GitRemoteBranchesResult> {
+  const normalizedRepo = path.normalize(repoPath);
+  const result = await runGit(
+    ['for-each-ref', '--format=%(refname:short)', 'refs/remotes'],
+    normalizedRepo,
+  );
+  if (!result.ok) {
+    if (result.code === 'ENOENT') {
+      return { ok: false, error: 'Git CLI ("git") was not found in PATH.' };
+    }
+
+    return {
+      ok: false,
+      error: result.stderr || `"${normalizedRepo}" is not a Git repository.`,
+    };
+  }
+
+  const branches = result.stdout
+    .split(/\r?\n/)
+    .map((branch) => branch.trim())
+    .filter((branch) => branch.length > 0 && !branch.endsWith('/HEAD'));
+
+  return { ok: true, branches };
 }

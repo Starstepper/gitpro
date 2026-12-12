@@ -106,32 +106,12 @@ export function createGraphPane(): GraphPaneInstance {
   listContainer.append(listRows, listFooter);
   body.append(emptyState, errorBanner, listContainer);
 
-  const detailsDialog = document.createElement('dialog');
-  detailsDialog.className = 'commit-details';
-  detailsDialog.setAttribute('aria-labelledby', 'commit-details-title');
-
-  const detailsHeader = document.createElement('header');
-  detailsHeader.className = 'commit-details__header';
-  const detailsTitle = document.createElement('h2');
-  detailsTitle.id = 'commit-details-title';
-  detailsTitle.className = 'commit-details__title';
-  detailsTitle.textContent = 'Commit details';
-  const closeDetailsButton = document.createElement('button');
-  closeDetailsButton.type = 'button';
-  closeDetailsButton.className = 'graph-pane__btn';
-  closeDetailsButton.textContent = 'Close';
-  detailsHeader.append(detailsTitle, closeDetailsButton);
-
-  const detailsHash = document.createElement('code');
-  detailsHash.className = 'commit-details__hash';
-  const detailsAuthor = document.createElement('p');
-  detailsAuthor.className = 'commit-details__author';
-  const detailsDate = document.createElement('p');
-  detailsDate.className = 'commit-details__date';
-  const detailsMessage = document.createElement('pre');
-  detailsMessage.className = 'commit-details__message';
-  detailsDialog.append(detailsHeader, detailsHash, detailsAuthor, detailsDate, detailsMessage);
-  root.append(header, body, detailsDialog);
+  const copyToast = document.createElement('div');
+  copyToast.className = 'graph-pane__copy-toast';
+  copyToast.setAttribute('role', 'status');
+  copyToast.setAttribute('aria-live', 'polite');
+  copyToast.hidden = true;
+  root.append(header, body, copyToast);
 
   let currentRepo: RepoState | null = null;
   let commits: Commit[] = [];
@@ -139,7 +119,8 @@ export function createGraphPane(): GraphPaneInstance {
   let graphLayout: GraphLayout | null = null;
   let isLoading = false;
   let loadGeneration = 0;
-  let detailsGeneration = 0;
+  let copyGeneration = 0;
+  let copyToastTimerId: number | null = null;
   let renderFrameId: number | null = null;
   let isDestroyed = false;
 
@@ -186,39 +167,40 @@ export function createGraphPane(): GraphPaneInstance {
     themeButton.title = `Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`;
   }
 
-  function showCommitDetails(commit: Commit): void {
-    if (!currentRepo) {
-      return;
+  function showCopyToast(message: string, isError = false): void {
+    if (copyToastTimerId !== null) {
+      window.clearTimeout(copyToastTimerId);
     }
+    copyToast.textContent = message;
+    copyToast.classList.toggle('graph-pane__copy-toast--error', isError);
+    copyToast.hidden = false;
+    copyToastTimerId = window.setTimeout(() => {
+      copyToast.hidden = true;
+      copyToastTimerId = null;
+    }, 2200);
+  }
 
-    const requestId = ++detailsGeneration;
-    const repoPath = currentRepo.repoPath;
-    detailsHash.textContent = commit.hash;
-    detailsAuthor.textContent = commit.authorEmail
-      ? `${commit.authorName} <${commit.authorEmail}>`
-      : commit.authorName;
-    detailsDate.textContent = formatCommitDate(commit.authorDate);
-    detailsMessage.textContent = 'Loading commit message…';
-    detailsDialog.showModal();
+  async function copyCommitHash(hash: string): Promise<void> {
+    const requestId = ++copyGeneration;
+    try {
+      await navigator.clipboard.writeText(hash);
+      if (requestId !== copyGeneration || isDestroyed) {
+        return;
+      }
+      showCopyToast('Commit hash copied');
+    } catch (error) {
+      if (requestId !== copyGeneration || isDestroyed) {
+        return;
+      }
+      showCopyToast(
+        `Unable to copy commit hash: ${error instanceof Error ? error.message : String(error)}`,
+        true,
+      );
+    }
+  }
 
-    void window.electronAPI.git.getCommitDetails({ repoPath, hash: commit.hash }).then(
-      (result) => {
-        if (requestId !== detailsGeneration || !detailsDialog.open) {
-          return;
-        }
-        detailsMessage.textContent = result.ok
-          ? result.message || '(empty commit message)'
-          : result.error;
-      },
-      (error: unknown) => {
-        if (requestId !== detailsGeneration || !detailsDialog.open) {
-          return;
-        }
-        detailsMessage.textContent = `Unable to load commit message: ${
-          error instanceof Error ? error.message : String(error)
-        }`;
-      },
-    );
+  function activateCommitRow(commit: Commit): void {
+    void copyCommitHash(commit.hash);
   }
 
   function scheduleVirtualRender(): void {
@@ -236,7 +218,10 @@ export function createGraphPane(): GraphPaneInstance {
     row.className = 'commit-row';
     row.setAttribute('role', 'button');
     row.tabIndex = 0;
-    row.setAttribute('aria-label', `Show details for ${commit.subject || 'commit'}`);
+    row.setAttribute(
+      'aria-label',
+      `Copy hash for ${commit.subject || 'commit'}`,
+    );
     const isHead = commit.refs.some((ref) => ref.isHeadTarget);
     if (isHead) {
       row.classList.add('commit-row--head');
@@ -283,11 +268,11 @@ export function createGraphPane(): GraphPaneInstance {
     hash.title = commit.hash;
 
     row.append(subjectWrap, author, date, hash);
-    row.addEventListener('click', () => showCommitDetails(commit));
+    row.addEventListener('click', () => activateCommitRow(commit));
     row.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        showCommitDetails(commit);
+        activateCommitRow(commit);
       }
     });
     return row;
@@ -370,6 +355,10 @@ export function createGraphPane(): GraphPaneInstance {
       dot.setAttribute('fill', LANE_COLORS[node.lane % LANE_COLORS.length]);
       dot.setAttribute('stroke', isHead ? '#f8fafc' : '#1b1e25');
       dot.setAttribute('stroke-width', isHead ? '2.5' : '2');
+      dot.style.pointerEvents = 'auto';
+      const dotTitle = document.createElementNS(SVG_NAMESPACE, 'title');
+      dotTitle.textContent = node.commit.hash;
+      dot.appendChild(dotTitle);
       if (isHead) {
         dot.classList.add('commit-graph__head');
       }
@@ -507,26 +496,11 @@ export function createGraphPane(): GraphPaneInstance {
     }
   };
 
-  const onCloseDetails = (): void => {
-    detailsDialog.close();
-  };
-  const onDetailsClose = (): void => {
-    detailsGeneration += 1;
-  };
-  const onDetailsBackdropClick = (event: MouseEvent): void => {
-    if (event.target === detailsDialog) {
-      detailsDialog.close();
-    }
-  };
-
   const listResizeObserver = new ResizeObserver(scheduleVirtualRender);
   listResizeObserver.observe(listContainer);
   listContainer.addEventListener('scroll', onScroll);
   refreshButton.addEventListener('click', onRefreshClick);
   themeButton.addEventListener('click', onThemeClick);
-  closeDetailsButton.addEventListener('click', onCloseDetails);
-  detailsDialog.addEventListener('close', onDetailsClose);
-  detailsDialog.addEventListener('click', onDetailsBackdropClick);
 
   updateThemeButton();
   updateHeader();
@@ -550,10 +524,12 @@ export function createGraphPane(): GraphPaneInstance {
       graphLayout = null;
       hasMore = false;
       isLoading = false;
-      detailsGeneration += 1;
-      if (detailsDialog.open) {
-        detailsDialog.close();
+      copyGeneration += 1;
+      if (copyToastTimerId !== null) {
+        window.clearTimeout(copyToastTimerId);
+        copyToastTimerId = null;
       }
+      copyToast.hidden = true;
 
       if (!repo) {
         showNoRepoState();
@@ -578,13 +554,13 @@ export function createGraphPane(): GraphPaneInstance {
       if (renderFrameId !== null) {
         cancelAnimationFrame(renderFrameId);
       }
+      if (copyToastTimerId !== null) {
+        window.clearTimeout(copyToastTimerId);
+      }
       listResizeObserver.disconnect();
       listContainer.removeEventListener('scroll', onScroll);
       refreshButton.removeEventListener('click', onRefreshClick);
       themeButton.removeEventListener('click', onThemeClick);
-      closeDetailsButton.removeEventListener('click', onCloseDetails);
-      detailsDialog.removeEventListener('close', onDetailsClose);
-      detailsDialog.removeEventListener('click', onDetailsBackdropClick);
       themeListeners.clear();
       root.remove();
     },

@@ -13,6 +13,7 @@ export const IPC_CHANNELS = {
   REPO_CHANGED: 'repo:changed',
   GIT_LOG: 'git:log',
   GIT_COMMIT_DETAILS: 'git:commit-details',
+  GIT_REMOTE_BRANCHES: 'git:remote-branches',
 } as const;
 
 export interface TerminalStartOptions {
@@ -105,6 +106,10 @@ export type GitLogResult =
       error: string;
     };
 
+export type GitRemoteBranchesResult =
+  | { ok: true; branches: string[] }
+  | { ok: false; error: string };
+
 export interface ElectronAPI {
   terminal: {
     start(options: TerminalStartOptions): Promise<TerminalStartResult>;
@@ -125,5 +130,6 @@ export interface ElectronAPI {
   git: {
     getLog(request: GitLogRequest): Promise<GitLogResult>;
     getCommitDetails(request: GitCommitDetailsRequest): Promise<GitCommitDetailsResult>;
+    getRemoteBranches(repoPath: string): Promise<GitRemoteBranchesResult>;
   };
 }

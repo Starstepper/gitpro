@@ -1,6 +1,7 @@
 import type { RepoState } from '../../shared/ipc';
 import {
   COMMANDS,
+  REMOTE_REBASE_COMMAND,
   resolveCommand,
   type CommandDefinition,
 } from './commands';
@@ -12,6 +13,7 @@ export interface CommandBarOptions {
   onRefreshRepo(): void;
   onInsertCommand(text: string): void;
   onRunCommand(text: string): void;
+  onFetchRemoteBranches(): Promise<string[]>;
   onStateChangeSubscribe(listener: (running: boolean) => void): () => void;
   onCommandEnteredSubscribe(listener: () => void): () => void;
 }
@@ -63,14 +65,78 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   errorBanner.className = 'command-bar__error';
   errorBanner.hidden = true;
 
-  root.append(repoSection, buttonsRow, errorBanner);
+  const parameterDialog = document.createElement('dialog');
+  parameterDialog.className = 'command-bar__parameter-dialog';
+  const parameterTitle = document.createElement('h2');
+  parameterTitle.className = 'command-bar__parameter-title';
+  const parameterForm = document.createElement('form');
+  parameterForm.className = 'command-bar__parameter-form';
+  const parameterFields = document.createElement('div');
+  parameterFields.className = 'command-bar__parameter-fields';
+  const parameterError = document.createElement('p');
+  parameterError.className = 'command-bar__error';
+  parameterError.hidden = true;
+  const parameterActions = document.createElement('div');
+  parameterActions.className = 'command-bar__parameter-actions';
+  const cancelParameterButton = document.createElement('button');
+  cancelParameterButton.type = 'button';
+  cancelParameterButton.className = 'command-bar__btn';
+  cancelParameterButton.textContent = 'Cancel';
+  const applyParameterButton = document.createElement('button');
+  applyParameterButton.type = 'submit';
+  applyParameterButton.className = 'command-bar__btn';
+  applyParameterButton.textContent = 'Insert command';
+  parameterActions.append(cancelParameterButton, applyParameterButton);
+  parameterForm.append(parameterFields, parameterError, parameterActions);
+  parameterDialog.setAttribute('aria-labelledby', 'command-bar-parameter-title');
+  parameterTitle.id = 'command-bar-parameter-title';
+  parameterDialog.append(parameterTitle, parameterForm);
+
+  const remoteBranchDialog = document.createElement('dialog');
+  remoteBranchDialog.className = 'command-bar__parameter-dialog';
+  const remoteBranchTitle = document.createElement('h2');
+  remoteBranchTitle.className = 'command-bar__parameter-title';
+  remoteBranchTitle.textContent = 'Rebase onto remote branch';
+  const remoteBranchForm = document.createElement('form');
+  remoteBranchForm.className = 'command-bar__parameter-form';
+  const remoteBranchLabel = document.createElement('label');
+  remoteBranchLabel.className = 'command-bar__parameter-label';
+  remoteBranchLabel.textContent = 'Remote branch';
+  const remoteBranchSelect = document.createElement('select');
+  remoteBranchSelect.className = 'command-bar__recent-repos';
+  remoteBranchSelect.required = true;
+  remoteBranchLabel.appendChild(remoteBranchSelect);
+  const remoteBranchError = document.createElement('p');
+  remoteBranchError.className = 'command-bar__error';
+  remoteBranchError.hidden = true;
+  const remoteBranchActions = document.createElement('div');
+  remoteBranchActions.className = 'command-bar__parameter-actions';
+  const cancelRemoteBranchButton = document.createElement('button');
+  cancelRemoteBranchButton.type = 'button';
+  cancelRemoteBranchButton.className = 'command-bar__btn';
+  cancelRemoteBranchButton.textContent = 'Cancel';
+  const insertRemoteRebaseButton = document.createElement('button');
+  insertRemoteRebaseButton.type = 'submit';
+  insertRemoteRebaseButton.className = 'command-bar__btn';
+  insertRemoteRebaseButton.textContent = 'Insert command';
+  remoteBranchActions.append(cancelRemoteBranchButton, insertRemoteRebaseButton);
+  remoteBranchForm.append(remoteBranchLabel, remoteBranchError, remoteBranchActions);
+  remoteBranchDialog.setAttribute('aria-labelledby', 'command-bar-remote-branch-title');
+  remoteBranchTitle.id = 'command-bar-remote-branch-title';
+  remoteBranchDialog.append(remoteBranchTitle, remoteBranchForm);
+
+  root.append(repoSection, buttonsRow, errorBanner, parameterDialog, remoteBranchDialog);
 
   let currentRepo: RepoState | null = null;
   let terminalRunning = options.isTerminalRunning();
   let refreshTimerId: number | null = null;
+  let activeBinding: CommandBinding | null = null;
+  let isFetchingRemoteBranches = false;
 
   const bindings: CommandBinding[] = [];
   const cleanupListeners: Array<() => void> = [];
+  const parameterInputs = new Map<string, HTMLInputElement>();
+  let rebaseMenuInstance: { button: HTMLButtonElement; menu: HTMLDivElement } | null = null;
 
   for (const command of COMMANDS) {
     const group = document.createElement('div');
@@ -81,9 +147,42 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     button.className = command.dangerous
       ? 'command-bar__btn command-bar__btn--danger'
       : 'command-bar__btn';
-    button.textContent = command.label;
+    const isRebaseDropdown = command.id === 'interactive-rebase';
+    button.textContent = isRebaseDropdown ? 'Rebase ▾' : command.label;
+
+    let rebaseMenu: HTMLDivElement | null = null;
+    let interactiveRebaseOption: HTMLButtonElement | null = null;
+    let remoteRebaseOption: HTMLButtonElement | null = null;
+    if (isRebaseDropdown) {
+      button.setAttribute('aria-haspopup', 'true');
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-controls', 'command-bar-rebase-menu');
+      rebaseMenu = document.createElement('div');
+      rebaseMenu.id = 'command-bar-rebase-menu';
+      rebaseMenu.className = 'command-bar__rebase-menu';
+      rebaseMenu.setAttribute('role', 'group');
+      rebaseMenu.setAttribute('aria-label', 'Rebase options');
+      rebaseMenu.hidden = true;
+      rebaseMenuInstance = { button, menu: rebaseMenu };
+
+      interactiveRebaseOption = document.createElement('button');
+      interactiveRebaseOption.type = 'button';
+      interactiveRebaseOption.className = 'command-bar__rebase-option';
+      interactiveRebaseOption.textContent = 'Interactive rebase';
+      remoteRebaseOption = document.createElement('button');
+      remoteRebaseOption.type = 'button';
+      remoteRebaseOption.className = 'command-bar__rebase-option';
+      remoteRebaseOption.textContent = 'Rebase onto remote';
+      rebaseMenu.append(interactiveRebaseOption, remoteRebaseOption);
+      group.classList.add('command-bar__item--dropdown');
+    }
 
     const numberValues: Record<string, number | null> = {};
+    for (const param of command.params) {
+      if (param.kind === 'number') {
+        numberValues[param.name] = param.defaultValue;
+      }
+    }
 
     const binding: CommandBinding = {
       command,
@@ -93,67 +192,21 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     bindings.push(binding);
 
     group.appendChild(button);
-
-    for (const param of command.params) {
-      if (param.kind !== 'number') {
-        continue;
-      }
-
-      numberValues[param.name] = param.defaultValue;
-
-      const input = document.createElement('input');
-      input.type = 'number';
-      input.className = 'command-bar__number-input';
-      input.min = String(param.min);
-      input.step = '1';
-      input.value = String(param.defaultValue);
-      input.setAttribute('aria-label', param.ariaLabel);
-
-      const onInput = (): void => {
-        const raw = input.value.trim();
-        if (raw === '') {
-          numberValues[param.name] = null;
-        } else {
-          const parsed = Number(raw);
-          numberValues[param.name] = Number.isInteger(parsed) ? parsed : null;
-        }
-        updateButtons();
-      };
-
-      const onBlur = (): void => {
-        const current = numberValues[param.name];
-        if (current === null || !Number.isInteger(current) || current < param.min) {
-          const fallback = param.defaultValue;
-          numberValues[param.name] = fallback;
-          input.value = String(fallback);
-          updateButtons();
-        }
-      };
-
-      input.addEventListener('input', onInput);
-      input.addEventListener('blur', onBlur);
-      cleanupListeners.push(() => {
-        input.removeEventListener('input', onInput);
-        input.removeEventListener('blur', onBlur);
-      });
-
-      group.appendChild(input);
+    if (rebaseMenu) {
+      group.appendChild(rebaseMenu);
     }
 
     const onClick = (): void => {
-      const resolution = resolveCommand(command, {
-        terminalRunning,
-        repo: currentRepo,
-        numberValues,
-      });
-      if (!resolution.enabled) {
+      if (rebaseMenu) {
+        rebaseMenu.hidden = !rebaseMenu.hidden;
+        button.setAttribute('aria-expanded', String(!rebaseMenu.hidden));
         return;
       }
-      if (command.runOnClick) {
-        options.onRunCommand(resolution.text);
-      } else {
-        options.onInsertCommand(resolution.text);
+      if (command.params.some((param) => param.kind === 'number')) {
+        openParameterDialog(binding);
+        return;
       }
+      dispatchCommand(binding, numberValues);
     };
 
     button.addEventListener('click', onClick);
@@ -161,8 +214,211 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       button.removeEventListener('click', onClick);
     });
 
+    if (interactiveRebaseOption && rebaseMenu) {
+      const onInteractiveRebase = (): void => {
+        rebaseMenu!.hidden = true;
+        button.setAttribute('aria-expanded', 'false');
+        openParameterDialog(binding);
+      };
+      interactiveRebaseOption.addEventListener('click', onInteractiveRebase);
+      cleanupListeners.push(() => {
+        interactiveRebaseOption?.removeEventListener('click', onInteractiveRebase);
+      });
+    }
+    if (remoteRebaseOption && rebaseMenu) {
+      const onRemoteRebase = (): void => {
+        rebaseMenu!.hidden = true;
+        button.setAttribute('aria-expanded', 'false');
+        void fetchRemoteBranches();
+      };
+      remoteRebaseOption.addEventListener('click', onRemoteRebase);
+      cleanupListeners.push(() => {
+        remoteRebaseOption?.removeEventListener('click', onRemoteRebase);
+      });
+    }
+
     buttonsRow.appendChild(group);
   }
+
+  function dispatchCommand(
+    binding: CommandBinding,
+    numberValues: Readonly<Record<string, number | null>>,
+  ): void {
+    const resolution = resolveCommand(binding.command, {
+      terminalRunning,
+      repo: currentRepo,
+      numberValues,
+    });
+    if (!resolution.enabled) {
+      return;
+    }
+    if (binding.command.runOnClick) {
+      options.onRunCommand(resolution.text);
+    } else {
+      options.onInsertCommand(resolution.text);
+    }
+  }
+
+  function openParameterDialog(binding: CommandBinding): void {
+    activeBinding = binding;
+    parameterTitle.textContent = binding.command.label;
+    parameterFields.replaceChildren();
+    parameterInputs.clear();
+    parameterError.hidden = true;
+
+    for (const param of binding.command.params) {
+      if (param.kind !== 'number') {
+        continue;
+      }
+
+      const label = document.createElement('label');
+      label.className = 'command-bar__parameter-label';
+      label.textContent = param.ariaLabel;
+
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.className = 'command-bar__number-input';
+      input.min = String(param.min);
+      input.step = '1';
+      input.required = true;
+      input.value = String(binding.numberValues[param.name] ?? param.defaultValue);
+      label.appendChild(input);
+      parameterFields.appendChild(label);
+      parameterInputs.set(param.name, input);
+    }
+
+    parameterDialog.showModal();
+    parameterInputs.values().next().value?.focus();
+  }
+
+  function openRemoteBranchDialog(branches: string[]): void {
+    remoteBranchSelect.replaceChildren();
+    const placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = 'Select a remote branch…';
+    placeholder.disabled = true;
+    placeholder.selected = true;
+    remoteBranchSelect.appendChild(placeholder);
+
+    for (const branch of branches) {
+      const option = document.createElement('option');
+      option.value = branch;
+      option.textContent = branch;
+      remoteBranchSelect.appendChild(option);
+    }
+
+    remoteBranchError.hidden = true;
+    remoteBranchDialog.showModal();
+    remoteBranchSelect.focus();
+  }
+
+  async function fetchRemoteBranches(): Promise<void> {
+    const repoPath = currentRepo?.repoPath;
+    if (!repoPath || !terminalRunning || isFetchingRemoteBranches) {
+      return;
+    }
+
+    isFetchingRemoteBranches = true;
+    showRepoError(null);
+    updateButtons();
+    try {
+      const branches = await options.onFetchRemoteBranches();
+      if (currentRepo?.repoPath.toLowerCase() !== repoPath.toLowerCase()) {
+        showRepoError('The selected repository changed while fetching; remote rebase canceled.');
+        return;
+      }
+      if (branches.length === 0) {
+        showRepoError('No remote branches found after running git fetch.');
+        return;
+      }
+      openRemoteBranchDialog(branches);
+    } catch (error) {
+      showRepoError(
+        error instanceof Error ? error.message : String(error),
+      );
+    } finally {
+      isFetchingRemoteBranches = false;
+      updateButtons();
+    }
+  }
+
+  const onParameterSubmit = (event: SubmitEvent): void => {
+    event.preventDefault();
+    const binding = activeBinding;
+    if (!binding) {
+      return;
+    }
+
+    const numberValues = { ...binding.numberValues };
+    for (const [name, input] of parameterInputs) {
+      numberValues[name] = input.valueAsNumber;
+    }
+
+    const resolution = resolveCommand(binding.command, {
+      terminalRunning,
+      repo: currentRepo,
+      numberValues,
+    });
+    if (!resolution.enabled) {
+      parameterError.hidden = false;
+      parameterError.textContent = resolution.reason;
+      return;
+    }
+
+    binding.numberValues = numberValues;
+    parameterDialog.close();
+    dispatchCommand(binding, numberValues);
+  };
+
+  const onCancelParameterClick = (): void => {
+    parameterDialog.close();
+  };
+
+  const onParameterDialogClose = (): void => {
+    const button = activeBinding?.button;
+    activeBinding = null;
+    parameterError.hidden = true;
+    button?.focus();
+  };
+
+  parameterForm.addEventListener('submit', onParameterSubmit);
+  cancelParameterButton.addEventListener('click', onCancelParameterClick);
+  parameterDialog.addEventListener('close', onParameterDialogClose);
+  cleanupListeners.push(() => {
+    parameterForm.removeEventListener('submit', onParameterSubmit);
+    cancelParameterButton.removeEventListener('click', onCancelParameterClick);
+    parameterDialog.removeEventListener('close', onParameterDialogClose);
+  });
+
+  const onRemoteBranchSubmit = (event: SubmitEvent): void => {
+    event.preventDefault();
+    const branch = remoteBranchSelect.value;
+    const resolution = resolveCommand(REMOTE_REBASE_COMMAND, {
+      terminalRunning,
+      repo: currentRepo,
+      numberValues: {},
+      branchValues: { branch },
+    });
+    if (!resolution.enabled) {
+      remoteBranchError.hidden = false;
+      remoteBranchError.textContent = resolution.reason;
+      return;
+    }
+
+    remoteBranchDialog.close();
+    options.onInsertCommand(resolution.text);
+  };
+
+  const onCancelRemoteBranchClick = (): void => {
+    remoteBranchDialog.close();
+  };
+
+  remoteBranchForm.addEventListener('submit', onRemoteBranchSubmit);
+  cancelRemoteBranchButton.addEventListener('click', onCancelRemoteBranchClick);
+  cleanupListeners.push(() => {
+    remoteBranchForm.removeEventListener('submit', onRemoteBranchSubmit);
+    cancelRemoteBranchButton.removeEventListener('click', onCancelRemoteBranchClick);
+  });
 
   function updateRepoDisplay(): void {
     recentRepos.value = currentRepo?.repoPath ?? '';
@@ -196,8 +452,15 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
         repo: currentRepo,
         numberValues: binding.numberValues,
       });
-      binding.button.disabled = !resolution.enabled;
-      binding.button.title = resolution.tooltip;
+      binding.button.disabled =
+        !resolution.enabled ||
+        (binding.command.id === 'interactive-rebase' && isFetchingRemoteBranches);
+      binding.button.title =
+        binding.command.id === 'interactive-rebase'
+          ? isFetchingRemoteBranches
+            ? 'Fetching remote branches…'
+            : 'Choose interactive or remote rebase'
+          : resolution.tooltip;
     }
   }
 
@@ -222,11 +485,26 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     }
   };
 
+  const onDocumentClick = (event: MouseEvent): void => {
+    const menuInstance = rebaseMenuInstance;
+    if (
+      menuInstance &&
+      event.target instanceof Node &&
+      !menuInstance.button.contains(event.target) &&
+      !menuInstance.menu.contains(event.target)
+    ) {
+      menuInstance.menu.hidden = true;
+      menuInstance.button.setAttribute('aria-expanded', 'false');
+    }
+  };
+
   pickRepoButton.addEventListener('click', onPickRepo);
   recentRepos.addEventListener('change', onRecentRepoChange);
+  document.addEventListener('click', onDocumentClick);
   cleanupListeners.push(() => {
     pickRepoButton.removeEventListener('click', onPickRepo);
     recentRepos.removeEventListener('change', onRecentRepoChange);
+    document.removeEventListener('click', onDocumentClick);
   });
 
   const unsubRunning = options.onStateChangeSubscribe((running) => {

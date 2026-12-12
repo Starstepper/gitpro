@@ -14,6 +14,7 @@ export interface TerminalPaneInstance {
   isRunning(): boolean;
   insertText(text: string): void;
   runCommand(text: string): void;
+  runCommandAndWait(text: string): Promise<void>;
   setWorkingDirectory(cwd: string): Promise<void>;
   onStateChange(listener: (running: boolean) => void): () => void;
   onCommandEntered(listener: () => void): () => void;
@@ -179,6 +180,26 @@ export function createTerminalPane(
 
   const stateListeners = new Set<(running: boolean) => void>();
   const enterListeners = new Set<() => void>();
+  const promptWaiters = new Set<(ready: boolean) => void>();
+
+  function waitForNextPrompt(): Promise<boolean> {
+    return new Promise((resolve) => {
+      let timeoutId = 0;
+      const finish = (ready: boolean): void => {
+        window.clearTimeout(timeoutId);
+        promptWaiters.delete(finish);
+        resolve(ready);
+      };
+      promptWaiters.add(finish);
+      timeoutId = window.setTimeout(() => finish(false), 180_000);
+    });
+  }
+
+  function resolvePromptWaiters(ready: boolean): void {
+    for (const resolve of promptWaiters) {
+      resolve(ready);
+    }
+  }
 
   function setPtyRunning(running: boolean): void {
     if (isPtyRunning === running) {
@@ -259,9 +280,12 @@ export function createTerminalPane(
   let lastReportedCwd: string | null = null;
   const cwdDisposable = terminal.parser.registerOscHandler(7, (payload) => {
     const cwd = parseWorkingDirectoryUri(payload);
-    if (cwd && cwd.toLowerCase() !== lastReportedCwd?.toLowerCase()) {
-      lastReportedCwd = cwd;
-      options.onWorkingDirectoryChange?.(cwd);
+    if (cwd) {
+      resolvePromptWaiters(true);
+      if (cwd.toLowerCase() !== lastReportedCwd?.toLowerCase()) {
+        lastReportedCwd = cwd;
+        options.onWorkingDirectoryChange?.(cwd);
+      }
     }
     return true;
   });
@@ -272,6 +296,7 @@ export function createTerminalPane(
 
   const removeExitListener = window.electronAPI.terminal.onExit(({ exitCode }) => {
     setPtyRunning(false);
+    resolvePromptWaiters(false);
     terminal.writeln(`\r\n\x1b[33m[Git Bash exited with code ${exitCode}]\x1b[0m`);
   });
 
@@ -426,6 +451,22 @@ export function createTerminalPane(
       window.electronAPI.terminal.sendInput(`\x01\x0b${command}\r`);
       terminal.focus();
     },
+    async runCommandAndWait(text: string): Promise<void> {
+      if (!isPtyRunning) {
+        throw new Error('Terminal session is not running.');
+      }
+      const command = text.replace(/[\r\n]+$/, '');
+      const promptReady = waitForNextPrompt();
+      window.electronAPI.terminal.sendInput(`\x01\x0b${command}\r`);
+      terminal.focus();
+      if (!(await promptReady)) {
+        throw new Error(
+          isPtyRunning
+            ? `Timed out waiting for the terminal prompt after "${command}".`
+            : 'Terminal session ended before the command completed.',
+        );
+      }
+    },
     async setWorkingDirectory(cwd: string): Promise<void> {
       const normalizedNext = cwd.toLowerCase();
       if (isPtyRunning && currentCwd && currentCwd.toLowerCase() === normalizedNext) {
@@ -461,6 +502,7 @@ export function createTerminalPane(
     },
     destroy(): void {
       isDestroyed = true;
+      resolvePromptWaiters(false);
       if (resizeFrameId !== null) {
         cancelAnimationFrame(resizeFrameId);
       }
