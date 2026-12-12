@@ -230,20 +230,29 @@ export function createTerminalPane(
 
       if (key === 'v' && event.shiftKey) {
         event.preventDefault();
-        void navigator.clipboard
-          .readText()
-          .then((text) => {
-            if (text && isPtyRunning) {
-              terminal.paste(text);
-            }
-          })
-          .catch(() => undefined);
+        pasteFromClipboard();
         return false;
       }
     }
 
     return true;
   });
+
+  function pasteFromClipboard(): void {
+    if (!isPtyRunning) {
+      return;
+    }
+    terminal.focus();
+    void navigator.clipboard
+      .readText()
+      .then((text) => {
+        if (text && isPtyRunning) {
+          terminal.paste(text);
+          terminal.focus();
+        }
+      })
+      .catch(() => undefined);
+  }
 
   const onContextMenu = (event: MouseEvent): void => {
     event.preventDefault();
@@ -256,16 +265,19 @@ export function createTerminalPane(
       return;
     }
 
-    void navigator.clipboard
-      .readText()
-      .then((text) => {
-        if (text && isPtyRunning) {
-          terminal.paste(text);
-        }
-      })
-      .catch(() => undefined);
+    pasteFromClipboard();
   };
   xtermHost.addEventListener('contextmenu', onContextMenu);
+
+  const onMiddleMouseDown = (event: MouseEvent): void => {
+    if (event.button !== 1) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    pasteFromClipboard();
+  };
+  xtermHost.addEventListener('mousedown', onMiddleMouseDown, true);
 
   const dataDisposable = terminal.onData((data: string) => {
     if (isPtyRunning) {
@@ -511,6 +523,7 @@ export function createTerminalPane(
       enterListeners.clear();
       resizeObserver.disconnect();
       xtermHost.removeEventListener('contextmenu', onContextMenu);
+      xtermHost.removeEventListener('mousedown', onMiddleMouseDown, true);
       form.removeEventListener('submit', onFormSubmit);
       autoButton.removeEventListener('click', onAutoDetectClick);
       dataDisposable.dispose();

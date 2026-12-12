@@ -4,6 +4,7 @@ Git Pro is a Windows desktop app for exploring Git history alongside an
 interactive Git Bash terminal. It displays a commit graph, follows the
 terminal's current repository, remembers the 10 most recently opened
 repositories, and offers command suggestions. Status runs immediately. The
+terminal supports normal keyboard input, copy, and middle-click paste. The
 Branches dropdown lists local and remote branches and offers
 to insert `git branch -m feature/` to start creating a branch. Selecting a
 branch inserts a `git checkout <branch>` command for review; remote refs use
