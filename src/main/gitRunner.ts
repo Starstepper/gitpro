@@ -2,6 +2,7 @@ import { execFile } from 'child_process';
 import path from 'path';
 import type {
   GitCommitDetailsResult,
+  GitBranchesResult,
   GitLogResult,
   GitRemoteBranchesResult,
   RepoState,
@@ -262,6 +263,47 @@ export async function readRemoteBranches(repoPath: string): Promise<GitRemoteBra
     .split(/\r?\n/)
     .map((branch) => branch.trim())
     .filter((branch) => branch.length > 0 && !branch.endsWith('/HEAD'));
+
+  return { ok: true, branches };
+}
+
+export async function readGitBranches(repoPath: string): Promise<GitBranchesResult> {
+  const normalizedRepo = path.normalize(repoPath);
+  const result = await runGit(
+    [
+      'for-each-ref',
+      '--format=%(refname:short)%09%(refname)',
+      'refs/heads',
+      'refs/remotes',
+    ],
+    normalizedRepo,
+  );
+  if (!result.ok) {
+    if (result.code === 'ENOENT') {
+      return { ok: false, error: 'Git CLI ("git") was not found in PATH.' };
+    }
+
+    return {
+      ok: false,
+      error: result.stderr || `"${normalizedRepo}" is not a Git repository.`,
+    };
+  }
+
+  const branches: { local: string[]; remote: string[] } = {
+    local: [],
+    remote: [],
+  };
+  for (const line of result.stdout.split(/\r?\n/)) {
+    const [name, fullRef] = line.split('\t');
+    if (!name || !fullRef) {
+      continue;
+    }
+    if (fullRef.startsWith('refs/heads/')) {
+      branches.local.push(name);
+    } else if (fullRef.startsWith('refs/remotes/') && !name.endsWith('/HEAD')) {
+      branches.remote.push(name);
+    }
+  }
 
   return { ok: true, branches };
 }

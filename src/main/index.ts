@@ -17,6 +17,7 @@ import {
 import { resolveGitBashPath, writeGitBashConfig } from './gitBash';
 import {
   inspectGitRepository,
+  readGitBranches,
   readGitCommitDetails,
   readGitLog,
   readRemoteBranches,
@@ -350,6 +351,16 @@ function registerIpcHandlers(): void {
         return { ok: false, error: 'No repository path provided.' };
       }
       return readRemoteBranches(repoPath);
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.GIT_BRANCHES,
+    async (_event, repoPath: unknown) => {
+      if (typeof repoPath !== 'string' || !repoPath.trim()) {
+        return { ok: false, error: 'No repository path provided.' };
+      }
+      return readGitBranches(repoPath);
     },
   );
 

@@ -95,6 +95,11 @@ export const REMOTE_REBASE_COMMAND: CommandDefinition = {
   ],
 };
 
+export function buildCheckoutBranchCommand(branch: string, isRemote: boolean): string {
+  const checkoutBranch = isRemote ? branch.slice(branch.indexOf('/') + 1) : branch;
+  return `git checkout ${quoteShellArgument(checkoutBranch)}`;
+}
+
 export interface CommandResolutionContext {
   terminalRunning: boolean;
   repo: RepoState | null;

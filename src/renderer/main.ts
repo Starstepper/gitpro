@@ -73,6 +73,13 @@ const commandBar = createCommandBar({
   onRunCommand: (text) => {
     terminalPane.runCommand(text);
   },
+  onGetBranches: async (repoPath) => {
+    const result = await window.electronAPI.git.getBranches(repoPath);
+    if (!result.ok) {
+      throw new Error(result.error);
+    }
+    return result.branches;
+  },
   onFetchRemoteBranches: async () => {
     const repoPath = currentRepo?.repoPath;
     if (!repoPath) {

@@ -1,5 +1,6 @@
-import type { RepoState } from '../../shared/ipc';
+import type { GitBranches, RepoState } from '../../shared/ipc';
 import {
+  buildCheckoutBranchCommand,
   COMMANDS,
   REMOTE_REBASE_COMMAND,
   resolveCommand,
@@ -14,6 +15,7 @@ export interface CommandBarOptions {
   onInsertCommand(text: string): void;
   onRunCommand(text: string): void;
   onFetchRemoteBranches(): Promise<string[]>;
+  onGetBranches(repoPath: string): Promise<GitBranches>;
   onStateChangeSubscribe(listener: (running: boolean) => void): () => void;
   onCommandEnteredSubscribe(listener: () => void): () => void;
 }
@@ -132,11 +134,12 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   let refreshTimerId: number | null = null;
   let activeBinding: CommandBinding | null = null;
   let isFetchingRemoteBranches = false;
+  let branchMenuGeneration = 0;
 
   const bindings: CommandBinding[] = [];
   const cleanupListeners: Array<() => void> = [];
   const parameterInputs = new Map<string, HTMLInputElement>();
-  let rebaseMenuInstance: { button: HTMLButtonElement; menu: HTMLDivElement } | null = null;
+  const dropdownMenus: Array<{ button: HTMLButtonElement; menu: HTMLDivElement }> = [];
 
   for (const command of COMMANDS) {
     const group = document.createElement('div');
@@ -148,11 +151,18 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       ? 'command-bar__btn command-bar__btn--danger'
       : 'command-bar__btn';
     const isRebaseDropdown = command.id === 'interactive-rebase';
-    button.textContent = isRebaseDropdown ? 'Rebase ▾' : command.label;
+    const isBranchesDropdown = command.id === 'branches';
+    const hasDropdown = isRebaseDropdown || isBranchesDropdown;
+    button.textContent = hasDropdown
+      ? `${isBranchesDropdown ? 'Branches' : 'Rebase'} ▾`
+      : command.label;
 
     let rebaseMenu: HTMLDivElement | null = null;
     let interactiveRebaseOption: HTMLButtonElement | null = null;
     let remoteRebaseOption: HTMLButtonElement | null = null;
+    let branchesMenu: HTMLDivElement | null = null;
+    let branchesMenuList: HTMLDivElement | null = null;
+    let createBranchOption: HTMLButtonElement | null = null;
     if (isRebaseDropdown) {
       button.setAttribute('aria-haspopup', 'true');
       button.setAttribute('aria-expanded', 'false');
@@ -163,7 +173,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       rebaseMenu.setAttribute('role', 'group');
       rebaseMenu.setAttribute('aria-label', 'Rebase options');
       rebaseMenu.hidden = true;
-      rebaseMenuInstance = { button, menu: rebaseMenu };
+      dropdownMenus.push({ button, menu: rebaseMenu });
 
       interactiveRebaseOption = document.createElement('button');
       interactiveRebaseOption.type = 'button';
@@ -174,6 +184,30 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       remoteRebaseOption.className = 'command-bar__rebase-option';
       remoteRebaseOption.textContent = 'Rebase onto remote';
       rebaseMenu.append(interactiveRebaseOption, remoteRebaseOption);
+      group.classList.add('command-bar__item--dropdown');
+    }
+    if (isBranchesDropdown) {
+      button.setAttribute('aria-haspopup', 'true');
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-controls', 'command-bar-branches-menu');
+      branchesMenu = document.createElement('div');
+      branchesMenu.id = 'command-bar-branches-menu';
+      branchesMenu.className = 'command-bar__branches-menu';
+      branchesMenu.setAttribute('role', 'group');
+      branchesMenu.setAttribute('aria-label', 'Git branches');
+      branchesMenu.hidden = true;
+      dropdownMenus.push({ button, menu: branchesMenu });
+
+      createBranchOption = document.createElement('button');
+      createBranchOption.type = 'button';
+      createBranchOption.className = 'command-bar__branch-create';
+      createBranchOption.textContent = 'Create new branch';
+      createBranchOption.title = 'Insert git branch -m feature/ into the terminal';
+      const separator = document.createElement('div');
+      separator.className = 'command-bar__branch-separator';
+      branchesMenuList = document.createElement('div');
+      branchesMenuList.className = 'command-bar__branch-list';
+      branchesMenu.append(createBranchOption, separator, branchesMenuList);
       group.classList.add('command-bar__item--dropdown');
     }
 
@@ -195,11 +229,31 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     if (rebaseMenu) {
       group.appendChild(rebaseMenu);
     }
+    if (branchesMenu) {
+      group.appendChild(branchesMenu);
+    }
 
     const onClick = (): void => {
       if (rebaseMenu) {
+        closeOtherDropdowns(rebaseMenu);
         rebaseMenu.hidden = !rebaseMenu.hidden;
         button.setAttribute('aria-expanded', String(!rebaseMenu.hidden));
+        return;
+      }
+      if (branchesMenu && branchesMenuList) {
+        closeOtherDropdowns(branchesMenu);
+        branchesMenu.hidden = !branchesMenu.hidden;
+        button.setAttribute('aria-expanded', String(!branchesMenu.hidden));
+        if (!branchesMenu.hidden) {
+          void loadBranches(
+            branchesMenuList,
+            branchesMenu,
+            currentRepo?.repoPath ?? '',
+            button,
+          );
+        } else {
+          branchMenuGeneration += 1;
+        }
         return;
       }
       if (command.params.some((param) => param.kind === 'number')) {
@@ -236,8 +290,40 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
         remoteRebaseOption?.removeEventListener('click', onRemoteRebase);
       });
     }
+    if (createBranchOption && branchesMenu && branchesMenuList) {
+      const onCreateBranch = (): void => {
+        branchesMenu!.hidden = true;
+        button.setAttribute('aria-expanded', 'false');
+        branchMenuGeneration += 1;
+        options.onInsertCommand('git branch -m feature/');
+      };
+      createBranchOption.addEventListener('click', onCreateBranch);
+      cleanupListeners.push(() => {
+        createBranchOption?.removeEventListener('click', onCreateBranch);
+      });
+    }
 
     buttonsRow.appendChild(group);
+  }
+
+  function closeOtherDropdowns(activeMenu: HTMLElement): void {
+    for (const menuInstance of dropdownMenus) {
+      if (menuInstance.menu !== activeMenu) {
+        menuInstance.menu.hidden = true;
+        menuInstance.button.setAttribute('aria-expanded', 'false');
+        if (menuInstance.menu.classList.contains('command-bar__branches-menu')) {
+          branchMenuGeneration += 1;
+        }
+      }
+    }
+  }
+
+  function closeDropdownMenus(): void {
+    for (const menuInstance of dropdownMenus) {
+      menuInstance.menu.hidden = true;
+      menuInstance.button.setAttribute('aria-expanded', 'false');
+    }
+    branchMenuGeneration += 1;
   }
 
   function dispatchCommand(
@@ -339,6 +425,130 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     } finally {
       isFetchingRemoteBranches = false;
       updateButtons();
+    }
+  }
+
+  function appendBranchSection(
+    container: HTMLElement,
+    title: string,
+    branches: string[],
+    isRemote: boolean,
+    currentBranch: string | null,
+    onSelectBranch: (branch: string, isRemote: boolean) => void,
+  ): void {
+    const section = document.createElement('section');
+    section.className = 'command-bar__branch-section';
+    const heading = document.createElement('h3');
+    heading.className = 'command-bar__branch-heading';
+    heading.textContent = title;
+    section.appendChild(heading);
+
+    if (branches.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'command-bar__branch-empty';
+      empty.textContent = `No ${title.toLowerCase()} branches`;
+      section.appendChild(empty);
+      container.appendChild(section);
+      return;
+    }
+
+    const orderedBranches = [...branches].sort((a, b) => a.localeCompare(b));
+    if (!isRemote && currentBranch) {
+      const currentIndex = orderedBranches.indexOf(currentBranch);
+      if (currentIndex > 0) {
+        orderedBranches.splice(currentIndex, 1);
+        orderedBranches.unshift(currentBranch);
+      }
+    }
+
+    for (const branch of orderedBranches) {
+      const isCurrentBranch = !isRemote && branch === currentBranch;
+      const displayedBranch = isRemote ? branch.slice(branch.indexOf('/') + 1) : branch;
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = isRemote
+        ? 'command-bar__branch-item command-bar__branch-item--remote'
+        : 'command-bar__branch-item';
+      if (isCurrentBranch) {
+        item.classList.add('command-bar__branch-item--current');
+        item.textContent = `✓ ${displayedBranch}`;
+        item.setAttribute('aria-current', 'true');
+      } else {
+        item.textContent = displayedBranch;
+      }
+      const command = buildCheckoutBranchCommand(branch, isRemote);
+      const commandTitle = `Insert ${command} into the terminal`;
+      item.title = isRemote
+        ? `Remote branch ${branch}. ${commandTitle}`
+        : isCurrentBranch
+          ? `Current branch. ${commandTitle}`
+          : commandTitle;
+      item.disabled = !terminalRunning || !currentRepo;
+      item.addEventListener('click', () => onSelectBranch(branch, isRemote));
+      section.appendChild(item);
+    }
+
+    container.appendChild(section);
+  }
+
+  async function loadBranches(
+    content: HTMLElement,
+    menu: HTMLElement,
+    repoPath: string,
+    button: HTMLButtonElement,
+  ): Promise<void> {
+    const requestId = ++branchMenuGeneration;
+    content.textContent = 'Loading branches…';
+    if (!repoPath) {
+      content.textContent = 'Select a Git repository first.';
+      return;
+    }
+
+    try {
+      const branches = await options.onGetBranches(repoPath);
+      const repo = currentRepo;
+      if (
+        requestId !== branchMenuGeneration ||
+        menu.hidden ||
+        !repo ||
+        repo.repoPath.toLowerCase() !== repoPath.toLowerCase()
+      ) {
+        return;
+      }
+      content.replaceChildren();
+      const onSelectBranch = (branch: string, isRemote: boolean): void => {
+        menu.hidden = true;
+        button.setAttribute('aria-expanded', 'false');
+        branchMenuGeneration += 1;
+        options.onInsertCommand(buildCheckoutBranchCommand(branch, isRemote));
+      };
+      appendBranchSection(
+        content,
+        'Local',
+        branches.local,
+        false,
+        repo.branch,
+        onSelectBranch,
+      );
+      appendBranchSection(
+        content,
+        'Remote',
+        branches.remote,
+        true,
+        repo.branch,
+        onSelectBranch,
+      );
+    } catch (error) {
+      if (
+        requestId !== branchMenuGeneration ||
+        menu.hidden ||
+        currentRepo?.repoPath.toLowerCase() !== repoPath.toLowerCase()
+      ) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : String(error);
+      content.textContent = message;
+      showRepoError(message);
     }
   }
 
@@ -446,21 +656,24 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   }
 
   function updateButtons(): void {
+    if (!terminalRunning || !currentRepo) {
+      closeDropdownMenus();
+    }
     for (const binding of bindings) {
       const resolution = resolveCommand(binding.command, {
         terminalRunning,
         repo: currentRepo,
         numberValues: binding.numberValues,
       });
-      binding.button.disabled =
-        !resolution.enabled ||
-        (binding.command.id === 'interactive-rebase' && isFetchingRemoteBranches);
+      binding.button.disabled = !resolution.enabled || isFetchingRemoteBranches;
       binding.button.title =
         binding.command.id === 'interactive-rebase'
           ? isFetchingRemoteBranches
             ? 'Fetching remote branches…'
             : 'Choose interactive or remote rebase'
-          : resolution.tooltip;
+          : binding.command.id === 'branches'
+            ? 'Show local and remote branches'
+            : resolution.tooltip;
     }
   }
 
@@ -486,15 +699,20 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   };
 
   const onDocumentClick = (event: MouseEvent): void => {
-    const menuInstance = rebaseMenuInstance;
-    if (
-      menuInstance &&
-      event.target instanceof Node &&
-      !menuInstance.button.contains(event.target) &&
-      !menuInstance.menu.contains(event.target)
-    ) {
-      menuInstance.menu.hidden = true;
-      menuInstance.button.setAttribute('aria-expanded', 'false');
+    if (!(event.target instanceof Node)) {
+      return;
+    }
+    for (const menuInstance of dropdownMenus) {
+      if (
+        !menuInstance.button.contains(event.target) &&
+        !menuInstance.menu.contains(event.target)
+      ) {
+        menuInstance.menu.hidden = true;
+        menuInstance.button.setAttribute('aria-expanded', 'false');
+        if (menuInstance.menu.classList.contains('command-bar__branches-menu')) {
+          branchMenuGeneration += 1;
+        }
+      }
     }
   };
 
@@ -543,7 +761,13 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   return {
     element: root,
     setRepo(repo: RepoState | null): void {
+      const repoContextChanged =
+        currentRepo?.repoPath.toLowerCase() !== repo?.repoPath.toLowerCase() ||
+        currentRepo?.branch !== repo?.branch;
       currentRepo = repo;
+      if (repoContextChanged) {
+        closeDropdownMenus();
+      }
       showRepoError(null);
       updateRepoDisplay();
       updateButtons();
