@@ -5,9 +5,12 @@ export interface SplitPaneOptions {
   initialRatio?: number;
   minLeftWidth?: number;
   minRightWidth?: number;
+  orientation?: 'horizontal' | 'vertical';
+  ariaLabel?: string;
 }
 
 export interface SplitPaneInstance {
+  setLeftVisible(visible: boolean): void;
   destroy(): void;
 }
 
@@ -19,14 +22,18 @@ export function createSplitPane(options: SplitPaneOptions): SplitPaneInstance {
     initialRatio = 0.5,
     minLeftWidth = 180,
     minRightWidth = 180,
+    orientation = 'horizontal',
+    ariaLabel = 'Resize panes',
   } = options;
 
+  const isVertical = orientation === 'vertical';
   let ratio = Math.min(1, Math.max(0, initialRatio));
+  let leftVisible = true;
   let isDragging = false;
   let activePointerId: number | null = null;
 
   const root = document.createElement('div');
-  root.className = 'split-pane';
+  root.className = `split-pane${isVertical ? ' split-pane--vertical' : ''}`;
 
   const leftWrapper = document.createElement('div');
   leftWrapper.className = 'split-pane__pane split-pane__pane--left';
@@ -35,8 +42,8 @@ export function createSplitPane(options: SplitPaneOptions): SplitPaneInstance {
   const divider = document.createElement('div');
   divider.className = 'split-pane__divider';
   divider.setAttribute('role', 'separator');
-  divider.setAttribute('aria-orientation', 'vertical');
-  divider.setAttribute('aria-label', 'Resize Graph and Terminal panes');
+  divider.setAttribute('aria-orientation', isVertical ? 'horizontal' : 'vertical');
+  divider.setAttribute('aria-label', ariaLabel);
   divider.setAttribute('aria-valuemin', '0');
   divider.setAttribute('aria-valuemax', '100');
   divider.tabIndex = 0;
@@ -48,43 +55,57 @@ export function createSplitPane(options: SplitPaneOptions): SplitPaneInstance {
   root.append(leftWrapper, divider, rightWrapper);
   container.appendChild(root);
 
-  function getAvailableWidth(): number {
-    const rootWidth = root.getBoundingClientRect().width;
-    const dividerWidth = divider.getBoundingClientRect().width;
-    return Math.max(0, rootWidth - dividerWidth);
+  function getAvailableSize(): number {
+    const rootRect = root.getBoundingClientRect();
+    const dividerRect = divider.getBoundingClientRect();
+    return Math.max(
+      0,
+      (isVertical ? rootRect.height - dividerRect.height : rootRect.width - dividerRect.width),
+    );
   }
 
-  function clampLeftWidth(desiredWidth: number, availableWidth: number): number {
-    if (availableWidth <= 0) {
+  function clampLeftSize(desiredSize: number, availableSize: number): number {
+    if (availableSize <= 0) {
       return 0;
     }
-    const effectiveMinLeft = Math.min(minLeftWidth, availableWidth / 2);
-    const effectiveMinRight = Math.min(minRightWidth, availableWidth / 2);
-    const maxLeft = Math.max(effectiveMinLeft, availableWidth - effectiveMinRight);
-    return Math.min(maxLeft, Math.max(effectiveMinLeft, desiredWidth));
+    const effectiveMinLeft = Math.min(minLeftWidth, availableSize / 2);
+    const effectiveMinRight = Math.min(minRightWidth, availableSize / 2);
+    const maxLeft = Math.max(effectiveMinLeft, availableSize - effectiveMinRight);
+    return Math.min(maxLeft, Math.max(effectiveMinLeft, desiredSize));
   }
 
   function applyLayout(): void {
-    const availableWidth = getAvailableWidth();
-    if (availableWidth <= 0) {
+    if (!leftVisible) {
       return;
     }
-    const clampedWidth = clampLeftWidth(ratio * availableWidth, availableWidth);
-    leftWrapper.style.width = `${clampedWidth}px`;
-    const percent = Math.round((clampedWidth / availableWidth) * 100);
+    const availableSize = getAvailableSize();
+    if (availableSize <= 0) {
+      return;
+    }
+    const clampedSize = clampLeftSize(ratio * availableSize, availableSize);
+    if (isVertical) {
+      leftWrapper.style.height = `${clampedSize}px`;
+      leftWrapper.style.width = '';
+    } else {
+      leftWrapper.style.width = `${clampedSize}px`;
+      leftWrapper.style.height = '';
+    }
+    const percent = Math.round((clampedSize / availableSize) * 100);
     divider.setAttribute('aria-valuenow', String(percent));
   }
 
-  function updateFromClientX(clientX: number): void {
+  function updateFromPointer(clientX: number, clientY: number): void {
     const rect = root.getBoundingClientRect();
-    const dividerWidth = divider.getBoundingClientRect().width;
-    const availableWidth = Math.max(0, rect.width - dividerWidth);
-    if (availableWidth <= 0) {
+    const dividerRect = divider.getBoundingClientRect();
+    const availableSize = getAvailableSize();
+    if (availableSize <= 0) {
       return;
     }
-    const desiredLeftWidth = clientX - rect.left - dividerWidth / 2;
-    const clampedWidth = clampLeftWidth(desiredLeftWidth, availableWidth);
-    ratio = clampedWidth / availableWidth;
+    const desiredLeftSize = isVertical
+      ? clientY - rect.top - dividerRect.height / 2
+      : clientX - rect.left - dividerRect.width / 2;
+    const clampedSize = clampLeftSize(desiredLeftSize, availableSize);
+    ratio = clampedSize / availableSize;
     applyLayout();
   }
 
@@ -111,14 +132,14 @@ export function createSplitPane(options: SplitPaneOptions): SplitPaneInstance {
     divider.setPointerCapture(event.pointerId);
     root.classList.add('split-pane--dragging');
     divider.classList.add('split-pane__divider--active');
-    updateFromClientX(event.clientX);
+    updateFromPointer(event.clientX, event.clientY);
   };
 
   const onPointerMove = (event: PointerEvent): void => {
     if (!isDragging || event.pointerId !== activePointerId) {
       return;
     }
-    updateFromClientX(event.clientX);
+    updateFromPointer(event.clientX, event.clientY);
   };
 
   const onPointerUp = (event: PointerEvent): void => {
@@ -130,19 +151,21 @@ export function createSplitPane(options: SplitPaneOptions): SplitPaneInstance {
 
   const onKeyDown = (event: KeyboardEvent): void => {
     const stepPx = 24;
-    const availableWidth = getAvailableWidth();
-    if (availableWidth <= 0) {
+    const availableSize = getAvailableSize();
+    if (availableSize <= 0) {
       return;
     }
-    if (event.key === 'ArrowLeft') {
+    const decrementKey = isVertical ? 'ArrowUp' : 'ArrowLeft';
+    const incrementKey = isVertical ? 'ArrowDown' : 'ArrowRight';
+    if (event.key === decrementKey) {
       event.preventDefault();
-      const nextWidth = clampLeftWidth(ratio * availableWidth - stepPx, availableWidth);
-      ratio = nextWidth / availableWidth;
+      const nextSize = clampLeftSize(ratio * availableSize - stepPx, availableSize);
+      ratio = nextSize / availableSize;
       applyLayout();
-    } else if (event.key === 'ArrowRight') {
+    } else if (event.key === incrementKey) {
       event.preventDefault();
-      const nextWidth = clampLeftWidth(ratio * availableWidth + stepPx, availableWidth);
-      ratio = nextWidth / availableWidth;
+      const nextSize = clampLeftSize(ratio * availableSize + stepPx, availableSize);
+      ratio = nextSize / availableSize;
       applyLayout();
     }
   };
@@ -161,6 +184,12 @@ export function createSplitPane(options: SplitPaneOptions): SplitPaneInstance {
   applyLayout();
 
   return {
+    setLeftVisible(visible: boolean): void {
+      leftVisible = visible;
+      leftWrapper.hidden = !visible;
+      divider.hidden = !visible;
+      applyLayout();
+    },
     destroy(): void {
       stopDragging();
       resizeObserver.disconnect();

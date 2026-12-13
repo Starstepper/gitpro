@@ -175,6 +175,14 @@ body,
   user-select: none;
 }
 
+.split-pane--vertical.split-pane--dragging {
+  cursor: row-resize;
+}
+
+.split-pane--vertical {
+  flex-direction: column;
+}
+
 .split-pane__pane {
   height: 100%;
   overflow: hidden;
@@ -190,6 +198,15 @@ body,
   min-width: 0;
 }
 
+.split-pane--vertical .split-pane__pane {
+  width: 100%;
+  height: auto;
+}
+
+.split-pane--vertical .split-pane__pane--right {
+  min-height: 0;
+}
+
 .split-pane__divider {
   flex: 0 0 6px;
   height: 100%;
@@ -198,6 +215,13 @@ body,
   position: relative;
   transition: background-color 120ms ease;
   outline: none;
+}
+
+.split-pane--vertical .split-pane__divider {
+  flex: 0 0 6px;
+  width: 100%;
+  height: 6px;
+  cursor: row-resize;
 }
 
 .split-pane__divider::after {
@@ -210,6 +234,11 @@ body,
   height: 36px;
   border-radius: 1px;
   background-color: var(--color-divider);
+}
+
+.split-pane--vertical .split-pane__divider::after {
+  width: 36px;
+  height: 2px;
 }
 
 .split-pane__divider:hover,
@@ -513,6 +542,69 @@ body,
   flex-direction: column;
   overflow: hidden;
   background-color: var(--color-surface);
+}
+
+.terminal-workspace {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: var(--color-surface);
+}
+
+.terminal-workspace__toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background-color: var(--color-background);
+  border-bottom: 1px solid var(--color-surface-raised);
+}
+
+.terminal-workspace__split-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 4px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 6px;
+  background-color: var(--color-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.terminal-workspace__body {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.terminal-workspace__split {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.terminal-workspace__leaf {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.terminal-workspace__leaf--active {
+  box-shadow: inset 0 0 0 1px var(--color-accent);
 }
 
 .command-bar {

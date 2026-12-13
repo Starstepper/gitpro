@@ -4,6 +4,7 @@ import {
   type ElectronAPI,
   type GitCommitDetailsRequest,
   type GitLogRequest,
+  type TerminalDataEvent,
   type TerminalExitEvent,
   type TerminalStartOptions,
 } from '../shared/ipc';
@@ -23,16 +24,19 @@ const api: ElectronAPI = {
   terminal: {
     start: (options: TerminalStartOptions) =>
       ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_START, options),
+    stop: (sessionId: string) => {
+      ipcRenderer.send(IPC_CHANNELS.TERMINAL_STOP, sessionId);
+    },
     setShellPath: (shellPath: string | null) =>
       ipcRenderer.invoke(IPC_CHANNELS.TERMINAL_SET_SHELL_PATH, shellPath),
-    sendInput: (data: string) => {
-      ipcRenderer.send(IPC_CHANNELS.TERMINAL_INPUT, data);
+    sendInput: (sessionId: string, data: string) => {
+      ipcRenderer.send(IPC_CHANNELS.TERMINAL_INPUT, sessionId, data);
     },
-    resize: (cols: number, rows: number) => {
-      ipcRenderer.send(IPC_CHANNELS.TERMINAL_RESIZE, cols, rows);
+    resize: (sessionId: string, cols: number, rows: number) => {
+      ipcRenderer.send(IPC_CHANNELS.TERMINAL_RESIZE, sessionId, cols, rows);
     },
-    onData: (listener: (data: string) => void) => {
-      const handler = (_event: IpcRendererEvent, data: string): void => {
+    onData: (listener: (event: TerminalDataEvent) => void) => {
+      const handler = (_event: IpcRendererEvent, data: TerminalDataEvent): void => {
         listener(data);
       };
       ipcRenderer.on(IPC_CHANNELS.TERMINAL_DATA, handler);

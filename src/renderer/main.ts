@@ -2,8 +2,8 @@ import './styles.css';
 import type { RepoState } from '../shared/ipc';
 import { createCommandBar } from './commands/CommandBar';
 import { createGraphPane } from './graph/GraphPane';
-import { createSplitPane } from './layout/SplitPane';
-import { createTerminalPane } from './terminal/TerminalPane';
+import { createSplitPane, type SplitPaneInstance } from './layout/SplitPane';
+import { createTerminalWorkspace } from './terminal/TerminalWorkspace';
 
 const app = document.getElementById('app');
 if (!app) {
@@ -47,17 +47,20 @@ app.append(welcomeScreen, workspace);
 welcomeScreen.hidden = true;
 
 const graphPane = createGraphPane();
-const terminalPane = createTerminalPane({
-  autoStart: false,
+let graphSplitPane: SplitPaneInstance | null = null;
+const terminalWorkspace = createTerminalWorkspace({
   onWorkingDirectoryChange: (cwd) => {
     void syncRepoToTerminalCwd(cwd);
   },
+  onGraphVisibilityChange: (visible) => {
+    graphSplitPane?.setLeftVisible(visible);
+  },
 });
-terminalPane.setTheme(graphPane.getTheme());
-graphPane.onThemeChange((theme) => terminalPane.setTheme(theme));
+terminalWorkspace.setTheme(graphPane.getTheme());
+graphPane.onThemeChange((theme) => terminalWorkspace.setTheme(theme));
 
 const commandBar = createCommandBar({
-  isTerminalRunning: () => terminalPane.isRunning(),
+  isTerminalRunning: () => terminalWorkspace.isRunning(),
   onPickRepo: () => {
     void pickRepository();
   },
@@ -68,10 +71,10 @@ const commandBar = createCommandBar({
     void refreshRepository();
   },
   onInsertCommand: (text) => {
-    terminalPane.insertText(text);
+    terminalWorkspace.insertText(text);
   },
   onRunCommand: (text) => {
-    terminalPane.runCommand(text);
+    terminalWorkspace.runCommand(text);
   },
   onGetBranches: async (repoPath) => {
     const result = await window.electronAPI.git.getBranches(repoPath);
@@ -91,15 +94,16 @@ const commandBar = createCommandBar({
     if (!repoPath) {
       throw new Error('Select a Git repository first.');
     }
-    await terminalPane.runCommandAndWait('git fetch');
+    await terminalWorkspace.runCommandAndWait('git fetch');
     const result = await window.electronAPI.git.getRemoteBranches(repoPath);
     if (!result.ok) {
       throw new Error(result.error);
     }
     return result.branches;
   },
-  onStateChangeSubscribe: (listener) => terminalPane.onStateChange(listener),
-  onCommandEnteredSubscribe: (listener) => terminalPane.onCommandEntered(listener),
+  onStateChangeSubscribe: (listener) => terminalWorkspace.onStateChange(listener),
+  onCommandEnteredSubscribe: (listener) =>
+    terminalWorkspace.onCommandEntered(listener),
 });
 window.electronAPI.app.onShowAbout(() => commandBar.showAbout());
 
@@ -111,7 +115,7 @@ function activateRepository(repo: RepoState): void {
 
   commandBar.setRepo(currentRepo);
   graphPane.setRepo(currentRepo);
-  void terminalPane.setWorkingDirectory(currentRepo.repoPath);
+  void terminalWorkspace.setWorkingDirectory(currentRepo.repoPath);
 }
 
 async function refreshRecentRepositories(): Promise<void> {
@@ -236,15 +240,20 @@ welcomePickButton.addEventListener('click', () => {
 
 const rightPane = document.createElement('div');
 rightPane.className = 'right-pane';
-rightPane.append(commandBar.element, terminalPane.element);
+rightPane.append(commandBar.element, terminalWorkspace.element);
 
-createSplitPane({
+graphSplitPane = createSplitPane({
   container: workspace,
   left: graphPane.element,
   right: rightPane,
   initialRatio: 0.5,
   minLeftWidth: 280,
   minRightWidth: 280,
+  ariaLabel: 'Resize Graph and Terminal panes',
+});
+
+window.addEventListener('beforeunload', () => {
+  terminalWorkspace.destroy();
 });
 
 async function initializeRepository(): Promise<void> {

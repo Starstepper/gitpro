@@ -1,5 +1,6 @@
 export const IPC_CHANNELS = {
   TERMINAL_START: 'terminal:start',
+  TERMINAL_STOP: 'terminal:stop',
   TERMINAL_INPUT: 'terminal:input',
   TERMINAL_RESIZE: 'terminal:resize',
   TERMINAL_DATA: 'terminal:data',
@@ -20,6 +21,7 @@ export const IPC_CHANNELS = {
 } as const;
 
 export interface TerminalStartOptions {
+  sessionId: string;
   cols: number;
   rows: number;
   cwd?: string;
@@ -40,8 +42,14 @@ export interface TerminalSetShellPathResult {
 }
 
 export interface TerminalExitEvent {
+  sessionId: string;
   exitCode: number;
   signal?: number;
+}
+
+export interface TerminalDataEvent {
+  sessionId: string;
+  data: string;
 }
 
 export interface RepoState {
@@ -132,10 +140,11 @@ export interface ElectronAPI {
   };
   terminal: {
     start(options: TerminalStartOptions): Promise<TerminalStartResult>;
+    stop(sessionId: string): void;
     setShellPath(shellPath: string | null): Promise<TerminalSetShellPathResult>;
-    sendInput(data: string): void;
-    resize(cols: number, rows: number): void;
-    onData(listener: (data: string) => void): () => void;
+    sendInput(sessionId: string, data: string): void;
+    resize(sessionId: string, cols: number, rows: number): void;
+    onData(listener: (event: TerminalDataEvent) => void): () => void;
     onExit(listener: (event: TerminalExitEvent) => void): () => void;
   };
   repo: {

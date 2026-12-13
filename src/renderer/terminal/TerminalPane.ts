@@ -5,6 +5,7 @@ import { parseWorkingDirectoryUri } from './osc7';
 import type { ThemeMode } from '../theme';
 
 export interface TerminalPaneOptions {
+  sessionId: string;
   autoStart?: boolean;
   onWorkingDirectoryChange?(cwd: string): void;
 }
@@ -15,6 +16,7 @@ export interface TerminalPaneInstance {
   insertText(text: string): void;
   runCommand(text: string): void;
   runCommandAndWait(text: string): Promise<void>;
+  getWorkingDirectory(): string | undefined;
   setWorkingDirectory(cwd: string): Promise<void>;
   onStateChange(listener: (running: boolean) => void): () => void;
   onCommandEntered(listener: () => void): () => void;
@@ -96,10 +98,8 @@ function getTerminalTheme(theme: ThemeMode): {
   };
 }
 
-export function createTerminalPane(
-  options: TerminalPaneOptions = {},
-): TerminalPaneInstance {
-  const { autoStart = true } = options;
+export function createTerminalPane(options: TerminalPaneOptions): TerminalPaneInstance {
+  const { autoStart = true, sessionId } = options;
 
   const root = document.createElement('section');
   root.className = 'terminal-pane';
@@ -225,7 +225,7 @@ export function createTerminalPane(
       isPtyRunning
     ) {
       event.preventDefault();
-      window.electronAPI.terminal.sendInput(' ');
+      window.electronAPI.terminal.sendInput(sessionId, ' ');
       return false;
     }
 
@@ -293,7 +293,7 @@ export function createTerminalPane(
 
   const dataDisposable = terminal.onData((data: string) => {
     if (isPtyRunning) {
-      window.electronAPI.terminal.sendInput(data);
+      window.electronAPI.terminal.sendInput(sessionId, data);
       if (data.includes('\r') || data.includes('\n')) {
         for (const listener of enterListeners) {
           listener();
@@ -306,6 +306,7 @@ export function createTerminalPane(
   const cwdDisposable = terminal.parser.registerOscHandler(7, (payload) => {
     const cwd = parseWorkingDirectoryUri(payload);
     if (cwd) {
+      currentCwd = cwd;
       resolvePromptWaiters(true);
       if (cwd.toLowerCase() !== lastReportedCwd?.toLowerCase()) {
         lastReportedCwd = cwd;
@@ -315,14 +316,20 @@ export function createTerminalPane(
     return true;
   });
 
-  const removeDataListener = window.electronAPI.terminal.onData((data: string) => {
-    terminal.write(data);
+  const removeDataListener = window.electronAPI.terminal.onData(({ sessionId: id, data }) => {
+    if (id === sessionId) {
+      terminal.write(data);
+    }
   });
 
-  const removeExitListener = window.electronAPI.terminal.onExit(({ exitCode }) => {
-    setPtyRunning(false);
-    resolvePromptWaiters(false);
-    terminal.writeln(`\r\n\x1b[33m[Git Bash exited with code ${exitCode}]\x1b[0m`);
+  const removeExitListener = window.electronAPI.terminal.onExit((event) => {
+    if (event.sessionId === sessionId) {
+      setPtyRunning(false);
+      resolvePromptWaiters(false);
+      terminal.writeln(
+        `\r\n\x1b[33m[Git Bash exited with code ${event.exitCode}]\x1b[0m`,
+      );
+    }
   });
 
   function showError(message: string, searchedPaths: string[], configuredPath?: string): void {
@@ -375,7 +382,7 @@ export function createTerminalPane(
     ) {
       lastCols = terminal.cols;
       lastRows = terminal.rows;
-      window.electronAPI.terminal.resize(terminal.cols, terminal.rows);
+      window.electronAPI.terminal.resize(sessionId, terminal.cols, terminal.rows);
     }
   }
 
@@ -390,6 +397,7 @@ export function createTerminalPane(
     lastRows = rows;
 
     const result = await window.electronAPI.terminal.start({
+      sessionId,
       cols,
       rows,
       cwd: currentCwd,
@@ -465,7 +473,7 @@ export function createTerminalPane(
         return;
       }
       const withoutTrailingNewlines = text.replace(/[\r\n]+$/, '');
-      window.electronAPI.terminal.sendInput(withoutTrailingNewlines);
+      window.electronAPI.terminal.sendInput(sessionId, withoutTrailingNewlines);
       terminal.focus();
     },
     runCommand(text: string): void {
@@ -473,7 +481,7 @@ export function createTerminalPane(
         return;
       }
       const command = text.replace(/[\r\n]+$/, '');
-      window.electronAPI.terminal.sendInput(`\x01\x0b${command}\r`);
+      window.electronAPI.terminal.sendInput(sessionId, `\x01\x0b${command}\r`);
       terminal.focus();
     },
     async runCommandAndWait(text: string): Promise<void> {
@@ -482,7 +490,7 @@ export function createTerminalPane(
       }
       const command = text.replace(/[\r\n]+$/, '');
       const promptReady = waitForNextPrompt();
-      window.electronAPI.terminal.sendInput(`\x01\x0b${command}\r`);
+      window.electronAPI.terminal.sendInput(sessionId, `\x01\x0b${command}\r`);
       terminal.focus();
       if (!(await promptReady)) {
         throw new Error(
@@ -491,6 +499,9 @@ export function createTerminalPane(
             : 'Terminal session ended before the command completed.',
         );
       }
+    },
+    getWorkingDirectory(): string | undefined {
+      return currentCwd;
     },
     async setWorkingDirectory(cwd: string): Promise<void> {
       const normalizedNext = cwd.toLowerCase();
@@ -542,6 +553,7 @@ export function createTerminalPane(
       cwdDisposable.dispose();
       removeDataListener();
       removeExitListener();
+      window.electronAPI.terminal.stop(sessionId);
       terminal.dispose();
       root.remove();
     },

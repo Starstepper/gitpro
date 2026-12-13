@@ -183,6 +183,18 @@ function registerIpcHandlers(): void {
   ipcMain.handle(
     IPC_CHANNELS.TERMINAL_START,
     (_event, options: TerminalStartOptions): TerminalStartResult => {
+      if (
+        !options ||
+        typeof options.sessionId !== 'string' ||
+        !/^[a-zA-Z0-9_-]{1,128}$/.test(options.sessionId)
+      ) {
+        return {
+          ok: false,
+          error: 'Invalid terminal session identifier.',
+          searchedPaths: [],
+        };
+      }
+
       const resolution = resolveGitBashPath(getConfigFilePath());
       if (!resolution.ok) {
         return resolution;
@@ -191,13 +203,17 @@ function registerIpcHandlers(): void {
       try {
         const targetCwd = options.cwd ?? selectedRepoPath ?? undefined;
         ptyManager.start(
+          options.sessionId,
           resolution.shellPath,
           options.cols,
           options.rows,
           {
             onData: (data) => {
               if (mainWindow && !mainWindow.isDestroyed()) {
-                mainWindow.webContents.send(IPC_CHANNELS.TERMINAL_DATA, data);
+                mainWindow.webContents.send(IPC_CHANNELS.TERMINAL_DATA, {
+                  sessionId: options.sessionId,
+                  data,
+                });
               }
             },
             onExit: (exitEvent) => {
@@ -220,6 +236,12 @@ function registerIpcHandlers(): void {
       }
     },
   );
+
+  ipcMain.on(IPC_CHANNELS.TERMINAL_STOP, (_event, sessionId: unknown) => {
+    if (typeof sessionId === 'string') {
+      ptyManager.stop(sessionId);
+    }
+  });
 
   ipcMain.handle(
     IPC_CHANNELS.TERMINAL_SET_SHELL_PATH,
@@ -378,17 +400,27 @@ function registerIpcHandlers(): void {
     },
   );
 
-  ipcMain.on(IPC_CHANNELS.TERMINAL_INPUT, (_event, data: unknown) => {
-    if (typeof data === 'string') {
-      ptyManager.write(data);
+  ipcMain.on(
+    IPC_CHANNELS.TERMINAL_INPUT,
+    (_event, sessionId: unknown, data: unknown) => {
+      if (typeof sessionId === 'string' && typeof data === 'string') {
+        ptyManager.write(sessionId, data);
+      }
     }
-  });
+  );
 
-  ipcMain.on(IPC_CHANNELS.TERMINAL_RESIZE, (_event, cols: unknown, rows: unknown) => {
-    if (typeof cols === 'number' && typeof rows === 'number') {
-      ptyManager.resize(cols, rows);
-    }
-  });
+  ipcMain.on(
+    IPC_CHANNELS.TERMINAL_RESIZE,
+    (_event, sessionId: unknown, cols: unknown, rows: unknown) => {
+      if (
+        typeof sessionId === 'string' &&
+        typeof cols === 'number' &&
+        typeof rows === 'number'
+      ) {
+        ptyManager.resize(sessionId, cols, rows);
+      }
+    },
+  );
 }
 
 function configureApplicationMenu(): void {

@@ -8,6 +8,12 @@ export interface PtyCallbacks {
   onExit(event: TerminalExitEvent): void;
 }
 
+interface PtySession {
+  process: pty.IPty;
+  dataDisposable: pty.IDisposable;
+  exitDisposable: pty.IDisposable;
+}
+
 function addWorkingDirectoryPromptHook(env: Record<string, string>): void {
   const reportWorkingDirectory = [
     '__gtt_report_cwd() {',
@@ -41,18 +47,17 @@ function resolveInitialCwd(cwd?: string): string {
 }
 
 export class PtyManager {
-  private ptyProcess: pty.IPty | null = null;
-  private dataDisposable: pty.IDisposable | null = null;
-  private exitDisposable: pty.IDisposable | null = null;
+  private readonly sessions = new Map<string, PtySession>();
 
   start(
+    sessionId: string,
     shellPath: string,
     cols: number,
     rows: number,
     callbacks: PtyCallbacks,
     cwd?: string,
   ): void {
-    this.dispose();
+    this.stop(sessionId);
 
     const safeCols = Math.max(1, Math.floor(cols));
     const safeRows = Math.max(1, Math.floor(rows));
@@ -76,48 +81,59 @@ export class PtyManager {
       useConpty: true,
     });
 
-    this.ptyProcess = spawned;
-    this.dataDisposable = spawned.onData((data) => {
-      callbacks.onData(data);
-    });
-    this.exitDisposable = spawned.onExit(({ exitCode, signal }) => {
-      if (this.ptyProcess === spawned) {
-        this.cleanupReferences();
-      }
-      callbacks.onExit({ exitCode, signal });
-    });
+    const session: PtySession = {
+      process: spawned,
+      dataDisposable: spawned.onData((data) => {
+        callbacks.onData(data);
+      }),
+      exitDisposable: spawned.onExit(({ exitCode, signal }) => {
+        if (this.sessions.get(sessionId) === session) {
+          this.cleanupSession(sessionId, session);
+        }
+        callbacks.onExit({ sessionId, exitCode, signal });
+      }),
+    };
+    this.sessions.set(sessionId, session);
   }
 
-  write(data: string): void {
-    this.ptyProcess?.write(data);
+  write(sessionId: string, data: string): void {
+    this.sessions.get(sessionId)?.process.write(data);
   }
 
-  resize(cols: number, rows: number): void {
-    if (!this.ptyProcess) {
+  resize(sessionId: string, cols: number, rows: number): void {
+    const session = this.sessions.get(sessionId);
+    if (!session) {
       return;
     }
     const safeCols = Math.max(1, Math.floor(cols));
     const safeRows = Math.max(1, Math.floor(rows));
-    this.ptyProcess.resize(safeCols, safeRows);
+    session.process.resize(safeCols, safeRows);
   }
 
-  dispose(): void {
-    const active = this.ptyProcess;
-    this.cleanupReferences();
-    if (active) {
-      try {
-        active.kill();
-      } catch {
-        // Ignore errors if the PTY has already exited.
-      }
+  stop(sessionId: string): void {
+    const session = this.sessions.get(sessionId);
+    if (!session) {
+      return;
+    }
+    this.cleanupSession(sessionId, session);
+    try {
+      session.process.kill();
+    } catch {
+      // Ignore errors if the PTY has already exited.
     }
   }
 
-  private cleanupReferences(): void {
-    this.dataDisposable?.dispose();
-    this.exitDisposable?.dispose();
-    this.dataDisposable = null;
-    this.exitDisposable = null;
-    this.ptyProcess = null;
+  dispose(): void {
+    for (const sessionId of this.sessions.keys()) {
+      this.stop(sessionId);
+    }
+  }
+
+  private cleanupSession(sessionId: string, session: PtySession): void {
+    if (this.sessions.get(sessionId) === session) {
+      this.sessions.delete(sessionId);
+    }
+    session.dataDisposable.dispose();
+    session.exitDisposable.dispose();
   }
 }
