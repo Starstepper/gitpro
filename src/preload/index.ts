@@ -32,6 +32,18 @@ const api: ElectronAPI = {
         ipcRenderer.removeListener(IPC_CHANNELS.APP_SPLIT_TERMINAL, handler);
       };
     },
+    onToggleGraph: (listener: () => void) => {
+      const handler = (): void => {
+        listener();
+      };
+      ipcRenderer.on(IPC_CHANNELS.APP_TOGGLE_GRAPH, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.APP_TOGGLE_GRAPH, handler);
+      };
+    },
+    reportGraphVisibility: (visible: boolean) => {
+      ipcRenderer.send(IPC_CHANNELS.APP_GRAPH_VISIBILITY_CHANGED, visible);
+    },
   },
   terminal: {
     start: (options: TerminalStartOptions) =>

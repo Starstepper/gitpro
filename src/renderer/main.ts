@@ -54,13 +54,13 @@ const terminalWorkspace = createTerminalWorkspace({
   },
   onGraphVisibilityChange: (visible) => {
     graphSplitPane?.setLeftVisible(visible);
+    window.electronAPI.app.reportGraphVisibility(visible);
   },
 });
 terminalWorkspace.setTheme(graphPane.getTheme());
 graphPane.onThemeChange((theme) => terminalWorkspace.setTheme(theme));
 
 const commandBar = createCommandBar({
-  terminalControls: terminalWorkspace.controls,
   isTerminalRunning: () => terminalWorkspace.isRunning(),
   onPickRepo: () => {
     void pickRepository();
@@ -256,8 +256,14 @@ graphSplitPane = createSplitPane({
   ariaLabel: 'Resize Graph and Terminal panes',
 });
 
+const removeGraphToggleListener = window.electronAPI.app.onToggleGraph(() => {
+  terminalWorkspace.toggleGraph();
+});
+window.electronAPI.app.reportGraphVisibility(true);
+
 window.addEventListener('beforeunload', () => {
   removeSplitTerminalListener();
+  removeGraphToggleListener();
   terminalWorkspace.destroy();
 });
 

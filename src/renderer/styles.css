@@ -563,14 +563,6 @@ body,
   background-color: var(--color-surface);
 }
 
-.terminal-workspace__controls {
-  margin-left: auto;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .terminal-workspace__body {
   flex: 1 1 0;
   min-width: 0;

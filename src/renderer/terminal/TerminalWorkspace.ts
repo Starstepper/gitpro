@@ -18,12 +18,12 @@ export interface TerminalWorkspaceOptions {
 
 export interface TerminalWorkspaceInstance {
   element: HTMLElement;
-  controls: HTMLElement;
   isRunning(): boolean;
   insertText(text: string): void;
   runCommand(text: string): void;
   runCommandAndWait(text: string): Promise<void>;
   split(direction: TerminalSplitDirection): void;
+  toggleGraph(): void;
   setWorkingDirectory(cwd: string): Promise<void>;
   onStateChange(listener: (running: boolean) => void): () => void;
   onCommandEntered(listener: () => void): () => void;
@@ -55,17 +55,6 @@ export function createTerminalWorkspace(
   const root = document.createElement('section');
   root.className = 'terminal-workspace';
   root.setAttribute('aria-label', 'Terminal workspace');
-
-  const controls = document.createElement('div');
-  controls.className = 'terminal-workspace__controls';
-
-  const graphButton = document.createElement('button');
-  graphButton.type = 'button';
-  graphButton.className = 'command-bar__btn';
-  graphButton.textContent = 'Hide graph';
-  graphButton.setAttribute('aria-pressed', 'false');
-
-  controls.appendChild(graphButton);
 
   const body = document.createElement('div');
   body.className = 'terminal-workspace__body';
@@ -310,10 +299,8 @@ export function createTerminalWorkspace(
   initialRecord.wrapper.classList.add('terminal-workspace__leaf--active');
   body.appendChild(initialRecord.wrapper);
 
-  const onGraphButtonClick = (): void => {
+  const toggleGraph = (): void => {
     graphVisible = !graphVisible;
-    graphButton.textContent = graphVisible ? 'Hide graph' : 'Show graph';
-    graphButton.setAttribute('aria-pressed', String(!graphVisible));
     options.onGraphVisibilityChange(graphVisible);
   };
   const onNewTerminalClick = (): void => {
@@ -322,14 +309,12 @@ export function createTerminalWorkspace(
     }
   };
 
-  graphButton.addEventListener('click', onGraphButtonClick);
   newTerminalButton.addEventListener('click', onNewTerminalClick);
   root.addEventListener('keydown', onTerminalKeyDown, true);
   newTerminalButton.disabled = !lastWorkingDirectory;
 
   return {
     element: root,
-    controls,
     isRunning(): boolean {
       return activeRecord?.pane.isRunning() ?? false;
     },
@@ -342,6 +327,7 @@ export function createTerminalWorkspace(
     split(direction: TerminalSplitDirection): void {
       splitActiveTerminal(direction);
     },
+    toggleGraph,
     runCommandAndWait(text: string): Promise<void> {
       if (!activeRecord) {
         return Promise.reject(new Error('Terminal session is not running.'));
@@ -371,7 +357,6 @@ export function createTerminalWorkspace(
       }
     },
     destroy(): void {
-      graphButton.removeEventListener('click', onGraphButtonClick);
       newTerminalButton.removeEventListener('click', onNewTerminalClick);
       root.removeEventListener('keydown', onTerminalKeyDown, true);
       function destroyLayout(node: TerminalNode | null): void {
@@ -387,7 +372,6 @@ export function createTerminalWorkspace(
       }
       stateListeners.clear();
       commandEnteredListeners.clear();
-      controls.remove();
       root.remove();
     },
   };

@@ -19,6 +19,8 @@ export const IPC_CHANNELS = {
   GIT_REMOTE_BRANCHES: 'git:remote-branches',
   APP_SHOW_ABOUT: 'app:show-about',
   APP_SPLIT_TERMINAL: 'app:split-terminal',
+  APP_TOGGLE_GRAPH: 'app:toggle-graph',
+  APP_GRAPH_VISIBILITY_CHANGED: 'app:graph-visibility-changed',
 } as const;
 
 export type TerminalSplitDirection = 'vertical' | 'horizontal';
@@ -141,6 +143,8 @@ export interface ElectronAPI {
   app: {
     onShowAbout(listener: () => void): () => void;
     onSplitTerminal(listener: (direction: TerminalSplitDirection) => void): () => void;
+    onToggleGraph(listener: () => void): () => void;
+    reportGraphVisibility(visible: boolean): void;
   };
   terminal: {
     start(options: TerminalStartOptions): Promise<TerminalStartResult>;
