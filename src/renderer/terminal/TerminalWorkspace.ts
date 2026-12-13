@@ -1,7 +1,15 @@
 import { createSplitPane, type SplitPaneInstance } from '../layout/SplitPane';
 import type { TerminalSplitDirection } from '../../shared/ipc';
 import type { ThemeMode } from '../theme';
+import { findTerminalInDirection, type TerminalArrowDirection } from './navigation';
 import { createTerminalPane, type TerminalPaneInstance } from './TerminalPane';
+
+const ARROW_DIRECTIONS: Partial<Record<string, TerminalArrowDirection>> = {
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+};
 
 export interface TerminalWorkspaceOptions {
   onWorkingDirectoryChange(cwd: string): void;
@@ -262,6 +270,40 @@ export function createTerminalWorkspace(
     void next.pane.setWorkingDirectory(cwd);
   }
 
+  const onTerminalKeyDown = (event: KeyboardEvent): void => {
+    const direction = ARROW_DIRECTIONS[event.key];
+    const source = activeRecord;
+    const target = event.target;
+    if (
+      !direction ||
+      !event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      !source?.pane.isRunning() ||
+      !(target instanceof Node) ||
+      !source.wrapper.contains(target)
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    const candidates = records.filter((record) => record !== source);
+    const nextIndex = findTerminalInDirection(
+      source.wrapper.getBoundingClientRect(),
+      candidates.map((record) => record.wrapper.getBoundingClientRect()),
+      direction,
+    );
+    if (nextIndex === null) {
+      return;
+    }
+
+    const next = candidates[nextIndex];
+    setActive(next);
+    next.pane.focus();
+  };
+
   const initialRecord = createRecord();
   activeRecord = initialRecord;
   layoutRoot = initialRecord;
@@ -282,6 +324,7 @@ export function createTerminalWorkspace(
 
   graphButton.addEventListener('click', onGraphButtonClick);
   newTerminalButton.addEventListener('click', onNewTerminalClick);
+  root.addEventListener('keydown', onTerminalKeyDown, true);
   newTerminalButton.disabled = !lastWorkingDirectory;
 
   return {
@@ -330,6 +373,7 @@ export function createTerminalWorkspace(
     destroy(): void {
       graphButton.removeEventListener('click', onGraphButtonClick);
       newTerminalButton.removeEventListener('click', onNewTerminalClick);
+      root.removeEventListener('keydown', onTerminalKeyDown, true);
       function destroyLayout(node: TerminalNode | null): void {
         if (node?.kind === 'split') {
           node.layout.destroy();
