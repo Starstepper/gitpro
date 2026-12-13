@@ -213,8 +213,8 @@ body,
   height: 100%;
   cursor: col-resize;
   background:
-    linear-gradient(var(--split-divider-edge-color), var(--split-divider-edge-color)) left / 0.25px 100% no-repeat,
-    linear-gradient(var(--split-divider-edge-color), var(--split-divider-edge-color)) right / 0.25px 100% no-repeat,
+    linear-gradient(var(--split-divider-edge-color), var(--split-divider-edge-color)) left / 1px 100% no-repeat,
+    linear-gradient(var(--split-divider-edge-color), var(--split-divider-edge-color)) right / 1px 100% no-repeat,
     var(--color-background);
   position: relative;
   display: flex;
@@ -231,8 +231,8 @@ body,
   height: 10px;
   cursor: row-resize;
   background:
-    linear-gradient(var(--split-divider-edge-color), var(--split-divider-edge-color)) top / 100% 0.25px no-repeat,
-    linear-gradient(var(--split-divider-edge-color), var(--split-divider-edge-color)) bottom / 100% 0.25px no-repeat,
+    linear-gradient(var(--split-divider-edge-color), var(--split-divider-edge-color)) top / 100% 1px no-repeat,
+    linear-gradient(var(--split-divider-edge-color), var(--split-divider-edge-color)) bottom / 100% 1px no-repeat,
     var(--color-background);
 }
 
@@ -681,7 +681,8 @@ body,
 }
 
 .command-bar__rebase-menu,
-.command-bar__branches-menu {
+.command-bar__branches-menu,
+.command-bar__repo-menu {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
@@ -706,7 +707,20 @@ body,
   overflow: auto;
 }
 
-.command-bar__rebase-option {
+.command-bar__repo-menu {
+  min-width: 240px;
+  max-width: min(320px, calc(100vw - 24px));
+  max-height: min(420px, calc(100vh - 24px));
+  overflow: auto;
+}
+
+.command-bar__repo-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.command-bar__rebase-option,
+.command-bar__repo-option {
   padding: 7px 9px;
   border: 0;
   border-radius: 4px;
@@ -718,7 +732,22 @@ body,
   cursor: pointer;
 }
 
-.command-bar__rebase-option:hover {
+.command-bar__repo-option {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.command-bar__repo-empty {
+  display: block;
+  padding: 7px 9px;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.command-bar__rebase-option:hover,
+.command-bar__repo-option:hover {
   background-color: var(--color-surface-hover);
 }
 

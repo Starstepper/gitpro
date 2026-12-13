@@ -44,24 +44,43 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   const repoSection = document.createElement('div');
   repoSection.className = 'command-bar__repo';
 
-  const recentRepos = document.createElement('select');
-  recentRepos.className = 'command-bar__recent-repos';
-  recentRepos.setAttribute('aria-label', 'Recently opened repositories');
-  const recentPlaceholder = document.createElement('option');
-  recentPlaceholder.value = '';
-  recentPlaceholder.textContent = 'Recent repositories…';
-  recentRepos.appendChild(recentPlaceholder);
+  const repoPicker = document.createElement('div');
+  repoPicker.className = 'command-bar__item command-bar__item--dropdown';
+  const repoPickerButton = document.createElement('button');
+  repoPickerButton.type = 'button';
+  repoPickerButton.className = 'command-bar__btn';
+  repoPickerButton.textContent = 'Repositories ▾';
+  repoPickerButton.setAttribute('aria-haspopup', 'true');
+  repoPickerButton.setAttribute('aria-expanded', 'false');
+  repoPickerButton.setAttribute('aria-controls', 'command-bar-repo-menu');
 
-  const pickRepoButton = document.createElement('button');
-  pickRepoButton.type = 'button';
-  pickRepoButton.className = 'command-bar__btn command-bar__repo-btn';
-  pickRepoButton.textContent = 'Select Repo…';
+  const repoMenu = document.createElement('div');
+  repoMenu.id = 'command-bar-repo-menu';
+  repoMenu.className = 'command-bar__repo-menu';
+  repoMenu.setAttribute('role', 'group');
+  repoMenu.setAttribute('aria-label', 'Repositories');
+  repoMenu.hidden = true;
+
+  const pickRepoOption = document.createElement('button');
+  pickRepoOption.type = 'button';
+  pickRepoOption.className = 'command-bar__repo-option';
+  pickRepoOption.textContent = 'Select Repo…';
+  const repoMenuSeparator = document.createElement('div');
+  repoMenuSeparator.className = 'command-bar__branch-separator';
+  const recentRepoOptions = document.createElement('div');
+  recentRepoOptions.className = 'command-bar__repo-list';
+  const noRecentRepos = document.createElement('span');
+  noRecentRepos.className = 'command-bar__repo-empty';
+  noRecentRepos.textContent = 'No recent repositories';
+  recentRepoOptions.appendChild(noRecentRepos);
+  repoMenu.append(pickRepoOption, repoMenuSeparator, recentRepoOptions);
+  repoPicker.append(repoPickerButton, repoMenu);
 
   const repoStatus = document.createElement('span');
   repoStatus.className = 'command-bar__repo-status';
   repoStatus.textContent = 'No repo selected';
 
-  repoSection.append(recentRepos, pickRepoButton, repoStatus);
+  repoSection.append(repoPicker, repoStatus);
 
   const buttonsRow = document.createElement('div');
   buttonsRow.className = 'command-bar__buttons';
@@ -185,6 +204,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   const cleanupListeners: Array<() => void> = [];
   const parameterInputs = new Map<string, HTMLInputElement>();
   const dropdownMenus: Array<{ button: HTMLButtonElement; menu: HTMLDivElement }> = [];
+  dropdownMenus.push({ button: repoPickerButton, menu: repoMenu });
 
   for (const command of COMMANDS) {
     const group = document.createElement('div');
@@ -780,7 +800,6 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   });
 
   function updateRepoDisplay(): void {
-    recentRepos.value = currentRepo?.repoPath ?? '';
     if (!currentRepo) {
       repoStatus.textContent = 'No repo selected';
       repoStatus.removeAttribute('title');
@@ -836,15 +855,20 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     errorBanner.textContent = message;
   }
 
-  const onPickRepo = (): void => {
-    options.onPickRepo();
+  const closeRepoMenu = (): void => {
+    repoMenu.hidden = true;
+    repoPickerButton.setAttribute('aria-expanded', 'false');
   };
 
-  const onRecentRepoChange = (): void => {
-    const repoPath = recentRepos.value;
-    if (repoPath) {
-      options.onOpenRecentRepo(repoPath);
-    }
+  const onRepoPickerClick = (): void => {
+    closeOtherDropdowns(repoMenu);
+    repoMenu.hidden = !repoMenu.hidden;
+    repoPickerButton.setAttribute('aria-expanded', String(!repoMenu.hidden));
+  };
+
+  const onPickRepo = (): void => {
+    closeRepoMenu();
+    options.onPickRepo();
   };
 
   const onCloseAboutClick = (): void => {
@@ -869,13 +893,13 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     }
   };
 
-  pickRepoButton.addEventListener('click', onPickRepo);
-  recentRepos.addEventListener('change', onRecentRepoChange);
+  repoPickerButton.addEventListener('click', onRepoPickerClick);
+  pickRepoOption.addEventListener('click', onPickRepo);
   closeAboutButton.addEventListener('click', onCloseAboutClick);
   document.addEventListener('click', onDocumentClick);
   cleanupListeners.push(() => {
-    pickRepoButton.removeEventListener('click', onPickRepo);
-    recentRepos.removeEventListener('change', onRecentRepoChange);
+    repoPickerButton.removeEventListener('click', onRepoPickerClick);
+    pickRepoOption.removeEventListener('click', onPickRepo);
     closeAboutButton.removeEventListener('click', onCloseAboutClick);
     document.removeEventListener('click', onDocumentClick);
   });
@@ -934,16 +958,25 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       updateButtons();
     },
     setRecentRepos(repositories: RepoState[]): void {
-      recentRepos.replaceChildren(recentPlaceholder);
+      recentRepoOptions.replaceChildren();
+      if (repositories.length === 0) {
+        recentRepoOptions.appendChild(noRecentRepos);
+        return;
+      }
+
       for (const repo of repositories) {
-        const option = document.createElement('option');
-        option.value = repo.repoPath;
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.className = 'command-bar__repo-option';
         const branch = repo.isDetachedHead ? 'detached HEAD' : repo.branch ?? 'unknown';
         option.textContent = `${repo.repoName} (${branch})`;
         option.title = repo.repoPath;
-        recentRepos.appendChild(option);
+        option.addEventListener('click', () => {
+          closeRepoMenu();
+          options.onOpenRecentRepo(repo.repoPath);
+        });
+        recentRepoOptions.appendChild(option);
       }
-      updateRepoDisplay();
     },
     setRepoError(message: string | null): void {
       showRepoError(message);
