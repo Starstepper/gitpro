@@ -9,6 +9,7 @@ export interface TerminalWorkspaceOptions {
 
 export interface TerminalWorkspaceInstance {
   element: HTMLElement;
+  controls: HTMLElement;
   isRunning(): boolean;
   insertText(text: string): void;
   runCommand(text: string): void;
@@ -21,9 +22,22 @@ export interface TerminalWorkspaceInstance {
 }
 
 interface TerminalRecord {
+  kind: 'terminal';
   pane: TerminalPaneInstance;
   wrapper: HTMLDivElement;
+  parent: TerminalSplit | null;
 }
+
+interface TerminalSplit {
+  kind: 'split';
+  element: HTMLDivElement;
+  layout: SplitPaneInstance;
+  first: TerminalNode;
+  second: TerminalNode;
+  parent: TerminalSplit | null;
+}
+
+type TerminalNode = TerminalRecord | TerminalSplit;
 
 export function createTerminalWorkspace(
   options: TerminalWorkspaceOptions,
@@ -32,8 +46,8 @@ export function createTerminalWorkspace(
   root.className = 'terminal-workspace';
   root.setAttribute('aria-label', 'Terminal workspace');
 
-  const toolbar = document.createElement('div');
-  toolbar.className = 'terminal-workspace__toolbar';
+  const controls = document.createElement('div');
+  controls.className = 'terminal-workspace__controls';
 
   const graphButton = document.createElement('button');
   graphButton.type = 'button';
@@ -72,21 +86,34 @@ export function createTerminalWorkspace(
 
   splitMenu.append(verticalSplitButton, horizontalSplitButton);
   splitGroup.append(splitButton, splitMenu);
-  toolbar.append(graphButton, splitGroup);
+  controls.append(graphButton, splitGroup);
 
   const body = document.createElement('div');
   body.className = 'terminal-workspace__body';
-  root.append(toolbar, body);
+  root.appendChild(body);
+
+  const emptyState = document.createElement('div');
+  emptyState.className = 'terminal-workspace__empty';
+  const emptyMessage = document.createElement('p');
+  emptyMessage.textContent = 'No terminal is open.';
+  const newTerminalButton = document.createElement('button');
+  newTerminalButton.type = 'button';
+  newTerminalButton.className = 'command-bar__btn';
+  newTerminalButton.textContent = 'New terminal';
+  emptyState.append(emptyMessage, newTerminalButton);
 
   const records: TerminalRecord[] = [];
-  const splitLayouts: SplitPaneInstance[] = [];
   const stateListeners = new Set<(running: boolean) => void>();
   const commandEnteredListeners = new Set<() => void>();
-  let activeRecord: TerminalRecord;
+  let activeRecord: TerminalRecord | null = null;
+  let layoutRoot: TerminalNode | null = null;
+  let lastWorkingDirectory: string | undefined;
+  let nextSessionId = 1;
   let graphVisible = true;
+  let currentTheme: ThemeMode = 'dark';
 
   function notifyStateChange(): void {
-    const running = activeRecord.pane.isRunning();
+    const running = activeRecord?.pane.isRunning() ?? false;
     for (const listener of stateListeners) {
       listener(running);
     }
@@ -104,26 +131,30 @@ export function createTerminalWorkspace(
     notifyStateChange();
     const cwd = record.pane.getWorkingDirectory();
     if (cwd) {
+      lastWorkingDirectory = cwd;
       options.onWorkingDirectoryChange(cwd);
     }
   }
 
   function createRecord(): TerminalRecord {
-    const sessionId = `terminal-${records.length + 1}`;
+    const sessionId = `terminal-${nextSessionId++}`;
     let record: TerminalRecord;
     const pane = createTerminalPane({
       sessionId,
       autoStart: false,
       onWorkingDirectoryChange: (cwd) => {
         if (activeRecord === record) {
+          lastWorkingDirectory = cwd;
           options.onWorkingDirectoryChange(cwd);
         }
       },
+      onCloseRequest: () => closeRecord(record),
     });
+    pane.setTheme(currentTheme);
     const wrapper = document.createElement('div');
     wrapper.className = 'terminal-workspace__leaf';
     wrapper.appendChild(pane.element);
-    record = { pane, wrapper };
+    record = { kind: 'terminal', pane, wrapper, parent: null };
     wrapper.addEventListener('pointerdown', () => setActive(record));
     pane.onStateChange(() => {
       if (activeRecord === record) {
@@ -155,9 +186,84 @@ export function createTerminalWorkspace(
     splitButton.setAttribute('aria-expanded', 'false');
   }
 
+  function getFirstRecord(node: TerminalNode): TerminalRecord {
+    return node.kind === 'terminal' ? node : getFirstRecord(node.first);
+  }
+
+  function closeRecord(record: TerminalRecord): void {
+    const recordIndex = records.indexOf(record);
+    if (recordIndex === -1) {
+      return;
+    }
+
+    let nextActive: TerminalRecord | null = null;
+    const parent = record.parent;
+    if (parent) {
+      const sibling = parent.first === record ? parent.second : parent.first;
+      const grandparent = parent.parent;
+      const siblingElement = sibling.kind === 'terminal' ? sibling.wrapper : sibling.element;
+      siblingElement.remove();
+      parent.element.replaceWith(siblingElement);
+      parent.layout.destroy();
+      sibling.parent = grandparent;
+      if (grandparent) {
+        if (grandparent.first === parent) {
+          grandparent.first = sibling;
+        } else {
+          grandparent.second = sibling;
+        }
+      } else {
+        layoutRoot = sibling;
+      }
+      nextActive = getFirstRecord(sibling);
+    } else {
+      record.wrapper.remove();
+      layoutRoot = null;
+    }
+
+    records.splice(recordIndex, 1);
+    record.pane.destroy();
+
+    if (activeRecord === record) {
+      activeRecord = nextActive;
+      for (const item of records) {
+        item.wrapper.classList.toggle('terminal-workspace__leaf--active', item === activeRecord);
+      }
+      if (activeRecord) {
+        const cwd = activeRecord.pane.getWorkingDirectory();
+        if (cwd) {
+          lastWorkingDirectory = cwd;
+          options.onWorkingDirectoryChange(cwd);
+        }
+      }
+      notifyStateChange();
+      activeRecord?.pane.focus();
+    } else if (records.length === 0) {
+      activeRecord = null;
+      notifyStateChange();
+    }
+
+    if (records.length === 0) {
+      body.replaceChildren(emptyState);
+    }
+  }
+
+  function startNewTerminal(cwd: string): Promise<void> {
+    const record = createRecord();
+    layoutRoot = record;
+    body.replaceChildren(record.wrapper);
+    setActive(record);
+    lastWorkingDirectory = cwd;
+    return record.pane.setWorkingDirectory(cwd);
+  }
+
   function splitActiveTerminal(orientation: 'horizontal' | 'vertical'): void {
     closeSplitMenu();
     const source = activeRecord;
+    if (!source) {
+      updateSplitButton();
+      return;
+    }
     const cwd = source.pane.getWorkingDirectory();
     if (!source.pane.isRunning() || !cwd) {
       updateSplitButton();
@@ -168,23 +274,43 @@ export function createTerminalWorkspace(
     const splitContainer = document.createElement('div');
     splitContainer.className = 'terminal-workspace__split';
     source.wrapper.replaceWith(splitContainer);
-    splitLayouts.push(
-      createSplitPane({
-        container: splitContainer,
-        left: source.wrapper,
-        right: next.wrapper,
-        orientation,
-        minLeftWidth: 120,
-        minRightWidth: 120,
-        ariaLabel: 'Resize terminal panes',
-      }),
-    );
+    const parent = source.parent;
+    const layout = createSplitPane({
+      container: splitContainer,
+      left: source.wrapper,
+      right: next.wrapper,
+      orientation,
+      minLeftWidth: 120,
+      minRightWidth: 120,
+      ariaLabel: 'Resize terminal panes',
+    });
+    const split: TerminalSplit = {
+      kind: 'split',
+      element: splitContainer,
+      layout,
+      first: source,
+      second: next,
+      parent,
+    };
+    source.parent = split;
+    next.parent = split;
+    if (parent) {
+      if (parent.first === source) {
+        parent.first = split;
+      } else {
+        parent.second = split;
+      }
+    } else {
+      layoutRoot = split;
+    }
     setActive(next);
+    lastWorkingDirectory = cwd;
     void next.pane.setWorkingDirectory(cwd);
   }
 
   const initialRecord = createRecord();
   activeRecord = initialRecord;
+  layoutRoot = initialRecord;
   initialRecord.wrapper.classList.add('terminal-workspace__leaf--active');
   body.appendChild(initialRecord.wrapper);
 
@@ -208,29 +334,45 @@ export function createTerminalWorkspace(
   };
   const onVerticalSplitClick = (): void => splitActiveTerminal('horizontal');
   const onHorizontalSplitClick = (): void => splitActiveTerminal('vertical');
+  const onNewTerminalClick = (): void => {
+    if (lastWorkingDirectory) {
+      void startNewTerminal(lastWorkingDirectory);
+    }
+  };
 
   graphButton.addEventListener('click', onGraphButtonClick);
   splitButton.addEventListener('click', onSplitButtonClick);
   verticalSplitButton.addEventListener('click', onVerticalSplitClick);
   horizontalSplitButton.addEventListener('click', onHorizontalSplitClick);
+  newTerminalButton.addEventListener('click', onNewTerminalClick);
   document.addEventListener('click', onDocumentClick);
   updateSplitButton();
+  newTerminalButton.disabled = !lastWorkingDirectory;
 
   return {
     element: root,
+    controls,
     isRunning(): boolean {
-      return activeRecord.pane.isRunning();
+      return activeRecord?.pane.isRunning() ?? false;
     },
     insertText(text: string): void {
-      activeRecord.pane.insertText(text);
+      activeRecord?.pane.insertText(text);
     },
     runCommand(text: string): void {
-      activeRecord.pane.runCommand(text);
+      activeRecord?.pane.runCommand(text);
     },
     runCommandAndWait(text: string): Promise<void> {
+      if (!activeRecord) {
+        return Promise.reject(new Error('Terminal session is not running.'));
+      }
       return activeRecord.pane.runCommandAndWait(text);
     },
     setWorkingDirectory(cwd: string): Promise<void> {
+      lastWorkingDirectory = cwd;
+      newTerminalButton.disabled = false;
+      if (!activeRecord) {
+        return startNewTerminal(cwd);
+      }
       return activeRecord.pane.setWorkingDirectory(cwd);
     },
     onStateChange(listener: (running: boolean) => void): () => void {
@@ -242,6 +384,7 @@ export function createTerminalWorkspace(
       return () => commandEnteredListeners.delete(listener);
     },
     setTheme(theme: ThemeMode): void {
+      currentTheme = theme;
       for (const record of records) {
         record.pane.setTheme(theme);
       }
@@ -252,14 +395,21 @@ export function createTerminalWorkspace(
       splitButton.removeEventListener('click', onSplitButtonClick);
       verticalSplitButton.removeEventListener('click', onVerticalSplitClick);
       horizontalSplitButton.removeEventListener('click', onHorizontalSplitClick);
-      for (const layout of splitLayouts) {
-        layout.destroy();
+      newTerminalButton.removeEventListener('click', onNewTerminalClick);
+      function destroyLayout(node: TerminalNode | null): void {
+        if (node?.kind === 'split') {
+          node.layout.destroy();
+          destroyLayout(node.first);
+          destroyLayout(node.second);
+        }
       }
+      destroyLayout(layoutRoot);
       for (const record of records) {
         record.pane.destroy();
       }
       stateListeners.clear();
       commandEnteredListeners.clear();
+      controls.remove();
       root.remove();
     },
   };

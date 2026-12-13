@@ -60,6 +60,7 @@ terminalWorkspace.setTheme(graphPane.getTheme());
 graphPane.onThemeChange((theme) => terminalWorkspace.setTheme(theme));
 
 const commandBar = createCommandBar({
+  terminalControls: terminalWorkspace.controls,
   isTerminalRunning: () => terminalWorkspace.isRunning(),
   onPickRepo: () => {
     void pickRepository();

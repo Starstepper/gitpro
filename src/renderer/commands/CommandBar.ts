@@ -9,6 +9,7 @@ import {
 } from './commands';
 
 export interface CommandBarOptions {
+  terminalControls: HTMLElement;
   isTerminalRunning(): boolean;
   onPickRepo(): void;
   onOpenRecentRepo(repoPath: string): void;
@@ -373,6 +374,8 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
 
     buttonsRow.appendChild(group);
   }
+
+  buttonsRow.appendChild(options.terminalControls);
 
   function closeOtherDropdowns(activeMenu: HTMLElement): void {
     for (const menuInstance of dropdownMenus) {

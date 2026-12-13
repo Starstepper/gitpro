@@ -8,6 +8,7 @@ export interface TerminalPaneOptions {
   sessionId: string;
   autoStart?: boolean;
   onWorkingDirectoryChange?(cwd: string): void;
+  onCloseRequest?(): void;
 }
 
 export interface TerminalPaneInstance {
@@ -215,6 +216,17 @@ export function createTerminalPane(options: TerminalPaneOptions): TerminalPaneIn
   terminal.attachCustomKeyEventHandler((event: KeyboardEvent) => {
     if (event.type !== 'keydown') {
       return true;
+    }
+
+    if (
+      event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      event.key.toLowerCase() === 'd'
+    ) {
+      event.preventDefault();
+      options.onCloseRequest?.();
+      return false;
     }
 
     if (
