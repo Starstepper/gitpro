@@ -18,7 +18,10 @@ export const IPC_CHANNELS = {
   GIT_DELETE_BRANCH: 'git:delete-branch',
   GIT_REMOTE_BRANCHES: 'git:remote-branches',
   APP_SHOW_ABOUT: 'app:show-about',
+  APP_SPLIT_TERMINAL: 'app:split-terminal',
 } as const;
+
+export type TerminalSplitDirection = 'vertical' | 'horizontal';
 
 export interface TerminalStartOptions {
   sessionId: string;
@@ -137,6 +140,7 @@ export type GitDeleteBranchResult =
 export interface ElectronAPI {
   app: {
     onShowAbout(listener: () => void): () => void;
+    onSplitTerminal(listener: (direction: TerminalSplitDirection) => void): () => void;
   };
   terminal: {
     start(options: TerminalStartOptions): Promise<TerminalStartResult>;

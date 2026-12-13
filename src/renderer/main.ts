@@ -107,6 +107,9 @@ const commandBar = createCommandBar({
     terminalWorkspace.onCommandEntered(listener),
 });
 window.electronAPI.app.onShowAbout(() => commandBar.showAbout());
+const removeSplitTerminalListener = window.electronAPI.app.onSplitTerminal((direction) => {
+  terminalWorkspace.split(direction);
+});
 
 function activateRepository(repo: RepoState): void {
   welcomeError.hidden = true;
@@ -254,6 +257,7 @@ graphSplitPane = createSplitPane({
 });
 
 window.addEventListener('beforeunload', () => {
+  removeSplitTerminalListener();
   terminalWorkspace.destroy();
 });
 

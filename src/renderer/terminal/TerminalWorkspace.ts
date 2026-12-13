@@ -1,4 +1,5 @@
 import { createSplitPane, type SplitPaneInstance } from '../layout/SplitPane';
+import type { TerminalSplitDirection } from '../../shared/ipc';
 import type { ThemeMode } from '../theme';
 import { createTerminalPane, type TerminalPaneInstance } from './TerminalPane';
 
@@ -14,6 +15,7 @@ export interface TerminalWorkspaceInstance {
   insertText(text: string): void;
   runCommand(text: string): void;
   runCommandAndWait(text: string): Promise<void>;
+  split(direction: TerminalSplitDirection): void;
   setWorkingDirectory(cwd: string): Promise<void>;
   onStateChange(listener: (running: boolean) => void): () => void;
   onCommandEntered(listener: () => void): () => void;
@@ -55,38 +57,7 @@ export function createTerminalWorkspace(
   graphButton.textContent = 'Hide graph';
   graphButton.setAttribute('aria-pressed', 'false');
 
-  const splitGroup = document.createElement('div');
-  splitGroup.className = 'command-bar__item command-bar__item--dropdown';
-
-  const splitButton = document.createElement('button');
-  splitButton.type = 'button';
-  splitButton.className = 'command-bar__btn';
-  splitButton.textContent = 'Split ▾';
-  splitButton.setAttribute('aria-haspopup', 'true');
-  splitButton.setAttribute('aria-expanded', 'false');
-  splitButton.title = 'Split the active terminal';
-
-  const splitMenu = document.createElement('div');
-  splitMenu.className = 'terminal-workspace__split-menu';
-  splitMenu.setAttribute('role', 'group');
-  splitMenu.setAttribute('aria-label', 'Split terminal');
-  splitMenu.hidden = true;
-
-  const verticalSplitButton = document.createElement('button');
-  verticalSplitButton.type = 'button';
-  verticalSplitButton.className = 'command-bar__rebase-option';
-  verticalSplitButton.textContent = 'Vertical split';
-  verticalSplitButton.title = 'Add a terminal beside the active terminal';
-
-  const horizontalSplitButton = document.createElement('button');
-  horizontalSplitButton.type = 'button';
-  horizontalSplitButton.className = 'command-bar__rebase-option';
-  horizontalSplitButton.textContent = 'Horizontal split';
-  horizontalSplitButton.title = 'Add a terminal above or below the active terminal';
-
-  splitMenu.append(verticalSplitButton, horizontalSplitButton);
-  splitGroup.append(splitButton, splitMenu);
-  controls.append(graphButton, splitGroup);
+  controls.appendChild(graphButton);
 
   const body = document.createElement('div');
   body.className = 'terminal-workspace__body';
@@ -117,7 +88,6 @@ export function createTerminalWorkspace(
     for (const listener of stateListeners) {
       listener(running);
     }
-    updateSplitButton();
   }
 
   function setActive(record: TerminalRecord): void {
@@ -170,20 +140,6 @@ export function createTerminalWorkspace(
     });
     records.push(record);
     return record;
-  }
-
-  function updateSplitButton(): void {
-    splitButton.disabled =
-      !activeRecord?.pane.isRunning() || !activeRecord.pane.getWorkingDirectory();
-    if (splitButton.disabled) {
-      splitMenu.hidden = true;
-      splitButton.setAttribute('aria-expanded', 'false');
-    }
-  }
-
-  function closeSplitMenu(): void {
-    splitMenu.hidden = true;
-    splitButton.setAttribute('aria-expanded', 'false');
   }
 
   function getFirstRecord(node: TerminalNode): TerminalRecord {
@@ -257,19 +213,17 @@ export function createTerminalWorkspace(
     return record.pane.setWorkingDirectory(cwd);
   }
 
-  function splitActiveTerminal(orientation: 'horizontal' | 'vertical'): void {
-    closeSplitMenu();
+  function splitActiveTerminal(direction: TerminalSplitDirection): void {
     const source = activeRecord;
     if (!source) {
-      updateSplitButton();
       return;
     }
     const cwd = source.pane.getWorkingDirectory();
     if (!source.pane.isRunning() || !cwd) {
-      updateSplitButton();
       return;
     }
 
+    const orientation = direction === 'vertical' ? 'horizontal' : 'vertical';
     const next = createRecord();
     const splitContainer = document.createElement('div');
     splitContainer.className = 'terminal-workspace__split';
@@ -320,20 +274,6 @@ export function createTerminalWorkspace(
     graphButton.setAttribute('aria-pressed', String(!graphVisible));
     options.onGraphVisibilityChange(graphVisible);
   };
-  const onSplitButtonClick = (): void => {
-    if (splitButton.disabled) {
-      return;
-    }
-    splitMenu.hidden = !splitMenu.hidden;
-    splitButton.setAttribute('aria-expanded', String(!splitMenu.hidden));
-  };
-  const onDocumentClick = (event: MouseEvent): void => {
-    if (!splitGroup.contains(event.target as Node)) {
-      closeSplitMenu();
-    }
-  };
-  const onVerticalSplitClick = (): void => splitActiveTerminal('horizontal');
-  const onHorizontalSplitClick = (): void => splitActiveTerminal('vertical');
   const onNewTerminalClick = (): void => {
     if (lastWorkingDirectory) {
       void startNewTerminal(lastWorkingDirectory);
@@ -341,12 +281,7 @@ export function createTerminalWorkspace(
   };
 
   graphButton.addEventListener('click', onGraphButtonClick);
-  splitButton.addEventListener('click', onSplitButtonClick);
-  verticalSplitButton.addEventListener('click', onVerticalSplitClick);
-  horizontalSplitButton.addEventListener('click', onHorizontalSplitClick);
   newTerminalButton.addEventListener('click', onNewTerminalClick);
-  document.addEventListener('click', onDocumentClick);
-  updateSplitButton();
   newTerminalButton.disabled = !lastWorkingDirectory;
 
   return {
@@ -360,6 +295,9 @@ export function createTerminalWorkspace(
     },
     runCommand(text: string): void {
       activeRecord?.pane.runCommand(text);
+    },
+    split(direction: TerminalSplitDirection): void {
+      splitActiveTerminal(direction);
     },
     runCommandAndWait(text: string): Promise<void> {
       if (!activeRecord) {
@@ -390,11 +328,7 @@ export function createTerminalWorkspace(
       }
     },
     destroy(): void {
-      document.removeEventListener('click', onDocumentClick);
       graphButton.removeEventListener('click', onGraphButtonClick);
-      splitButton.removeEventListener('click', onSplitButtonClick);
-      verticalSplitButton.removeEventListener('click', onVerticalSplitClick);
-      horizontalSplitButton.removeEventListener('click', onHorizontalSplitClick);
       newTerminalButton.removeEventListener('click', onNewTerminalClick);
       function destroyLayout(node: TerminalNode | null): void {
         if (node?.kind === 'split') {

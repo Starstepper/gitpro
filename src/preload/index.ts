@@ -6,6 +6,7 @@ import {
   type GitLogRequest,
   type TerminalDataEvent,
   type TerminalExitEvent,
+  type TerminalSplitDirection,
   type TerminalStartOptions,
 } from '../shared/ipc';
 
@@ -18,6 +19,17 @@ const api: ElectronAPI = {
       ipcRenderer.on(IPC_CHANNELS.APP_SHOW_ABOUT, handler);
       return () => {
         ipcRenderer.removeListener(IPC_CHANNELS.APP_SHOW_ABOUT, handler);
+      };
+    },
+    onSplitTerminal: (listener: (direction: TerminalSplitDirection) => void) => {
+      const handler = (_event: IpcRendererEvent, direction: unknown): void => {
+        if (direction === 'vertical' || direction === 'horizontal') {
+          listener(direction);
+        }
+      };
+      ipcRenderer.on(IPC_CHANNELS.APP_SPLIT_TERMINAL, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.APP_SPLIT_TERMINAL, handler);
       };
     },
   },

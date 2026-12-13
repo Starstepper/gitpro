@@ -11,6 +11,7 @@ import {
   type RepoRecentResult,
   type RepoState,
   type TerminalSetShellPathResult,
+  type TerminalSplitDirection,
   type TerminalStartOptions,
   type TerminalStartResult,
 } from '../shared/ipc';
@@ -424,6 +425,12 @@ function registerIpcHandlers(): void {
 }
 
 function configureApplicationMenu(): void {
+  const splitTerminal = (direction: TerminalSplitDirection): void => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.APP_SPLIT_TERMINAL, direction);
+    }
+  };
+
   const menu = Menu.buildFromTemplate([
     {
       label: 'File',
@@ -458,10 +465,14 @@ function configureApplicationMenu(): void {
     {
       label: 'Window',
       submenu: [
-        { role: 'minimize' },
-        { role: 'zoom' },
-        { type: 'separator' },
-        { role: 'close' },
+        {
+          label: 'Split Vertically',
+          click: () => splitTerminal('vertical'),
+        },
+        {
+          label: 'Split Horizontally',
+          click: () => splitTerminal('horizontal'),
+        },
       ],
     },
     {
