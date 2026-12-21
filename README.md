@@ -3,17 +3,30 @@
 Git Pro is a Windows desktop app for exploring Git history alongside an
 interactive Git Bash terminal. It displays a commit graph, follows the
 terminal's current repository, remembers the 10 most recently opened
-repositories, and offers command suggestions. Status runs immediately. The
-terminal supports normal keyboard input, copy, and middle-click paste. The
-Branches dropdown lists local and remote branches and offers
-to insert `git branch -m feature/` to start creating a branch. Selecting a
-branch inserts a `git checkout <branch>` command for review; remote refs use
-their local branch name. Local branches can be deleted after confirmation, and
-the menu can insert a command to delete branches merged into `main`.
-Remote rebase runs `git fetch` before prompting for a branch; the selected
-rebase command is inserted for review. Other suggestions are inserted for
-review before you run them. **Help → About** shows the app version, build date,
-and build target.
+repositories, and offers command suggestions. The graph distinguishes local
+branches such as `feature/ui` from remote-tracking branches such as
+`origin/feature/ui`. The terminal supports normal keyboard input, copy, and
+middle-click paste. **Help → About** shows the app version, build date, and
+build target.
+
+## Command suggestions
+
+Suggestions insert text into the active terminal and return focus to it.
+They preserve existing input and leave Enter to you, including **Status**
+and **Fetch**. Review the entire line before pressing Enter.
+
+- **Branches → Create new branch** inserts `git branch feature/`. Complete
+  the name to create a branch and stay on the current one.
+- Selecting a branch inserts `git checkout <branch>`. Remote branches use
+  their local name. The cleanup option inserts a command for branches
+  merged into `main`. The separate **Delete** action deletes a local branch
+  after confirmation.
+- **Rebase → Rebase onto remote** lists locally known remote-tracking
+  branches. To refresh the list, click **Fetch**, review and run `git fetch`,
+  then reopen the rebase menu. Choosing a branch inserts the rebase command.
+- **Force push** suggests a forced update to the current branch on
+  `origin`. Running it can overwrite remote history. It is disabled for
+  detached HEAD and repositories without commits.
 
 ## Requirements
 

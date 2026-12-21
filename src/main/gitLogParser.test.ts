@@ -12,20 +12,31 @@ describe('parseRefDecorations', () => {
 
   it('parses HEAD target, local branches, remotes, and tags', () => {
     expect(
-      parseRefDecorations('HEAD -> main, origin/main, origin/HEAD, tag: v1.2.0, feature/x'),
+      parseRefDecorations(
+        'HEAD -> refs/heads/main, refs/remotes/origin/main, refs/remotes/origin/HEAD, ' +
+        'tag: refs/tags/v1.2.0, refs/heads/feature/x, refs/remotes/origin/feature/x',
+      ),
     ).toEqual([
       { name: 'main', kind: 'branch', isHeadTarget: true },
       { name: 'origin/main', kind: 'remote' },
       { name: 'origin/HEAD', kind: 'remote' },
       { name: 'v1.2.0', kind: 'tag' },
-      { name: 'feature/x', kind: 'remote' },
+      { name: 'feature/x', kind: 'branch' },
+      { name: 'origin/feature/x', kind: 'remote' },
     ]);
   });
 
   it('parses detached HEAD', () => {
-    expect(parseRefDecorations('HEAD, tag: release-1')).toEqual([
+    expect(parseRefDecorations('HEAD, tag: refs/tags/release-1')).toEqual([
       { name: 'HEAD', kind: 'head', isHeadTarget: true },
       { name: 'release-1', kind: 'tag' },
+    ]);
+  });
+
+  it('keeps commas inside ref names', () => {
+    expect(parseRefDecorations('refs/heads/feature/a,b, refs/tags/release/1')).toEqual([
+      { name: 'feature/a,b', kind: 'branch' },
+      { name: 'release/1', kind: 'tag' },
     ]);
   });
 });
@@ -42,7 +53,7 @@ describe('parseGitLogOutput', () => {
       'Alice Example',
       'alice@example.com',
       '2026-12-11T20:00:00+01:00',
-      'HEAD -> master, origin/master',
+      'HEAD -> refs/heads/master, refs/remotes/origin/master',
       'Merge branch feature',
     ].join(F);
 

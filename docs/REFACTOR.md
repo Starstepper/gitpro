@@ -23,33 +23,25 @@ Hantera en eventuell ny detaljvy för commits separat.
 
 ## 1. Rätta kommandon och grenetiketter först
 
-Gör en liten ändring per fel. Skriv först ett test som visar felet, rätta
-beteendet och uppdatera berörd dokumentation i samma ändring.
+- [x] **Skapa gren.** ”Create new branch” och verktygstipset använder nu
+  `git branch feature/` från `commands.ts`. Bekräftat i ett tillfälligt repo
+  att `feature/ui` skapas och `main` förblir aktiv.
+- [x] **Bevara terminalraden.** Status och den nya Fetch-knappen infogar text
+  och fokuserar terminalen. Kommandoförslag med styrtecken avvisas.
+  Rebase-menyn läser lokalt kända fjärrgrenar. Användaren kör själv
+  `git fetch` vid behov och öppnar sedan menyn igen. Lokal grenradering
+  har kvar sin separata bekräftelse.
+- [x] **Force push.** Hela argumentet `+<branch>` citeras vid behov.
+  Tester täcker vanliga namn, apostrof, dollartecken, varning, frikopplad
+  HEAD och tomt repo.
+- [x] **Lokala grenar med snedstreck.** `git log --decorate=full` ger
+  parsern fullständiga referenser. Grafen visar korta namn och skiljer
+  lokala grenar från fjärrgrenar och taggar.
 
-- [ ] **Skapa gren.** I `CommandBar.ts` föreslår ”Create new branch”
-  `git branch -m feature/`. När användaren fyller i namnet och kör kommandot
-  byter Git namn på den aktuella grenen. Flytta förslaget till `commands.ts`
-  och använd `git branch feature/`. Låt verktygstipset visa samma text.
-  Verifiera i ett tillfälligt testrepo att det färdiga förslaget skapar en ny
-  gren och lämnar ursprungsgrenen aktiv.
-- [ ] **Bevara terminalraden.** README beskriver direktkörning av Status och
-  automatisk `git fetch` inför fjärrebase. I dag kan `runCommand` och
-  `runCommandAndWait` rensa raden och skicka Enter. Följ regeln i
-  `AGENTS.md` för kommandoförslag. Lägg till text på befintlig rad och
-  fokusera terminalen. Låt användaren köra fetch själv och därefter öppna
-  grenlistan igen. Behåll separat bekräftelse för befintlig lokal
-  grenradering. Testa med en simulerad PTY att förslag aldrig skickar
-  radbrytning eller styrtecken som rensar raden.
-- [ ] **Force push.** `resolveCommand` sätter in aktuellt grennamn direkt.
-  Använd samma citering som för checkout för hela argumentet `+<branch>`.
-  Testa vanliga namn och namn med apostrof. Kontrollera varning, exakt
-  kommandotext och inaktiverad knapp vid frikopplad HEAD eller tomt repo.
-- [ ] **Lokala grenar med snedstreck.** `parseRefDecorations` tolkar
-  `feature/x` som en fjärrgren när den inte är HEAD. Ett befintligt test
-  befäster detta. Använd `git log --decorate=full` i `gitRunner.ts` och
-  identifiera typen genom `refs/heads/`, `refs/remotes/` och `refs/tags/`
-  i `gitLogParser.ts`. Visa korta namn. Testa lokal gren, fjärrgren, tagg,
-  HEAD-pil och frikopplad HEAD i samma testsvit.
+Verifierat med 40 godkända tester, typkontroll och produktionsbygge.
+Ett separat Electron-test använde ett tillfälligt Git-repo och simulerad
+terminal för att kontrollera kommandotext, fokus och grenetiketter.
+Inga fetch- eller push-kommandon kördes.
 
 ## 2. Samla ansvaret för valt repo och uppdateringar
 

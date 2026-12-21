@@ -164,6 +164,7 @@ export async function readGitLog(
       'log',
       'HEAD',
       '--topo-order',
+      '--decorate=full',
       `--max-count=${safeLimit + 1}`,
       `--skip=${safeSkip}`,
       '-z',

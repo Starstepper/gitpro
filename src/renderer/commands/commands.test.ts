@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCheckoutBranchCommand,
   CLEAN_MERGED_BRANCHES_COMMAND,
+  COMMANDS,
+  CREATE_BRANCH_COMMAND,
   REMOTE_REBASE_COMMAND,
   resolveCommand,
 } from './commands';
@@ -13,6 +15,59 @@ const repo = {
   isDetachedHead: false,
   isEmptyRepo: false,
 };
+
+function resolveButton(id: string, currentRepo: typeof repo = repo) {
+  const command = COMMANDS.find((item) => item.id === id);
+  if (!command) {
+    throw new Error(`Missing command: ${id}`);
+  }
+  return resolveCommand(command, {
+    terminalRunning: true,
+    repo: currentRepo,
+    numberValues: {},
+  });
+}
+
+describe('command suggestions', () => {
+  it('starts a new branch name without renaming the current branch', () => {
+    expect(CREATE_BRANCH_COMMAND).toBe('git branch feature/');
+  });
+
+  it('offers status and fetch as insert-only commands', () => {
+    for (const id of ['status', 'fetch']) {
+      expect(resolveButton(id)).toEqual({
+        enabled: true,
+        text: `git ${id}`,
+        tooltip: `git ${id}`,
+      });
+    }
+    for (const command of COMMANDS) {
+      expect(command).not.toHaveProperty('runOnClick');
+    }
+  });
+});
+
+describe('force push', () => {
+  it.each([
+    ['feature/ui', 'git push origin +feature/ui'],
+    ["feature/it's", "git push origin '+feature/it'\\''s'"],
+    ['feature/$topic', "git push origin '+feature/$topic'"],
+  ])('quotes the complete refspec when needed for %s', (branch, text) => {
+    expect(resolveButton('force-push', { ...repo, branch })).toEqual({
+      enabled: true,
+      text,
+      tooltip: `${text} — Warning: overwrites the remote branch history.`,
+    });
+    expect(COMMANDS.find((item) => item.id === 'force-push')?.dangerous).toBe(true);
+  });
+
+  it('is disabled for detached HEAD and empty repositories', () => {
+    expect(resolveButton('force-push', { ...repo, isDetachedHead: true }))
+      .toMatchObject({ enabled: false, tooltip: expect.stringContaining('detached') });
+    expect(resolveButton('force-push', { ...repo, isEmptyRepo: true }))
+      .toMatchObject({ enabled: false, tooltip: expect.stringContaining('no commits') });
+  });
+});
 
 function resolveRemoteRebase(branch: string) {
   return resolveCommand(REMOTE_REBASE_COMMAND, {

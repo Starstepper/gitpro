@@ -10,7 +10,7 @@ export type CommandParamDef =
     }
   | {
       name: string;
-      kind: 'branch';
+      kind: 'force-push-refspec';
     }
   | {
       name: string;
@@ -22,7 +22,6 @@ export interface CommandDefinition {
   label: string;
   template: string;
   params: readonly CommandParamDef[];
-  runOnClick?: boolean;
   dangerous?: boolean;
   dangerDescription?: string;
 }
@@ -33,14 +32,18 @@ export const COMMANDS: readonly CommandDefinition[] = [
     label: 'Status',
     template: 'git status',
     params: [],
-    runOnClick: true,
   },
   {
     id: 'branches',
     label: 'Branches',
     template: 'git branch',
     params: [],
-    runOnClick: true,
+  },
+  {
+    id: 'fetch',
+    label: 'Fetch',
+    template: 'git fetch',
+    params: [],
   },
   {
     id: 'pull',
@@ -71,11 +74,11 @@ export const COMMANDS: readonly CommandDefinition[] = [
   {
     id: 'force-push',
     label: 'Force push',
-    template: 'git push origin +<branch>',
+    template: 'git push origin <refspec>',
     params: [
       {
-        name: 'branch',
-        kind: 'branch',
+        name: 'refspec',
+        kind: 'force-push-refspec',
       },
     ],
     dangerous: true,
@@ -94,6 +97,8 @@ export const REMOTE_REBASE_COMMAND: CommandDefinition = {
     },
   ],
 };
+
+export const CREATE_BRANCH_COMMAND = 'git branch feature/';
 
 export const CLEAN_MERGED_BRANCHES_COMMAND =
   "git branch --merged main | grep -vE '^\\*|^[[:space:]]*main$' | xargs -r -n 1 git branch -d";
@@ -152,7 +157,7 @@ export function resolveCommand(
         return { enabled: false, reason, tooltip: reason };
       }
       text = text.split(placeholder).join(String(value));
-    } else if (param.kind === 'branch') {
+    } else if (param.kind === 'force-push-refspec') {
       if (context.repo.isDetachedHead || !context.repo.branch) {
         const reason = 'HEAD is detached; checkout a branch to force push.';
         return { enabled: false, reason, tooltip: reason };
@@ -161,7 +166,7 @@ export function resolveCommand(
         const reason = 'Repository has no commits yet.';
         return { enabled: false, reason, tooltip: reason };
       }
-      text = text.split(placeholder).join(context.repo.branch);
+      text = text.split(placeholder).join(quoteShellArgument(`+${context.repo.branch}`));
     } else if (param.kind === 'remote-branch') {
       const branch = context.branchValues?.[param.name];
       if (!branch) {
@@ -189,7 +194,7 @@ export function resolveCommand(
 }
 
 function quoteShellArgument(value: string): string {
-  if (/^[A-Za-z0-9._/-]+$/.test(value)) {
+  if (/^[A-Za-z0-9._+/-]+$/.test(value)) {
     return value;
   }
   return `'${value.replace(/'/g, "'\\''")}'`;

@@ -20,8 +20,6 @@ export interface TerminalWorkspaceInstance {
   element: HTMLElement;
   isRunning(): boolean;
   insertText(text: string): void;
-  runCommand(text: string): void;
-  runCommandAndWait(text: string): Promise<void>;
   split(direction: TerminalSplitDirection): void;
   toggleGraph(): void;
   setWorkingDirectory(cwd: string): Promise<void>;
@@ -321,19 +319,10 @@ export function createTerminalWorkspace(
     insertText(text: string): void {
       activeRecord?.pane.insertText(text);
     },
-    runCommand(text: string): void {
-      activeRecord?.pane.runCommand(text);
-    },
     split(direction: TerminalSplitDirection): void {
       splitActiveTerminal(direction);
     },
     toggleGraph,
-    runCommandAndWait(text: string): Promise<void> {
-      if (!activeRecord) {
-        return Promise.reject(new Error('Terminal session is not running.'));
-      }
-      return activeRecord.pane.runCommandAndWait(text);
-    },
     setWorkingDirectory(cwd: string): Promise<void> {
       lastWorkingDirectory = cwd;
       newTerminalButton.disabled = false;

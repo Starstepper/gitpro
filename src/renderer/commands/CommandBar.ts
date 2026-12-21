@@ -3,6 +3,7 @@ import {
   buildCheckoutBranchCommand,
   CLEAN_MERGED_BRANCHES_COMMAND,
   COMMANDS,
+  CREATE_BRANCH_COMMAND,
   REMOTE_REBASE_COMMAND,
   resolveCommand,
   type CommandDefinition,
@@ -14,8 +15,7 @@ export interface CommandBarOptions {
   onOpenRecentRepo(repoPath: string): void;
   onRefreshRepo(): void;
   onInsertCommand(text: string): void;
-  onRunCommand(text: string): void;
-  onFetchRemoteBranches(): Promise<string[]>;
+  onGetRemoteBranches(repoPath: string): Promise<string[]>;
   onGetBranches(repoPath: string): Promise<GitBranches>;
   onDeleteBranch(repoPath: string, branch: string): Promise<void>;
   onStateChangeSubscribe(listener: (running: boolean) => void): () => void;
@@ -197,7 +197,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   let terminalRunning = options.isTerminalRunning();
   let refreshTimerId: number | null = null;
   let activeBinding: CommandBinding | null = null;
-  let isFetchingRemoteBranches = false;
+  let isLoadingRemoteBranches = false;
   let branchMenuGeneration = 0;
 
   const bindings: CommandBinding[] = [];
@@ -249,6 +249,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       remoteRebaseOption.type = 'button';
       remoteRebaseOption.className = 'command-bar__rebase-option';
       remoteRebaseOption.textContent = 'Rebase onto remote';
+      remoteRebaseOption.title = 'Choose a remote branch. Run git fetch first to update the list.';
       rebaseMenu.append(interactiveRebaseOption, remoteRebaseOption);
       group.classList.add('command-bar__item--dropdown');
     }
@@ -268,7 +269,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       createBranchOption.type = 'button';
       createBranchOption.className = 'command-bar__branch-create';
       createBranchOption.textContent = 'Create new branch';
-      createBranchOption.title = 'Insert git branch -m feature/ into the terminal';
+      createBranchOption.title = CREATE_BRANCH_COMMAND;
       cleanMergedBranchesOption = document.createElement('button');
       cleanMergedBranchesOption.type = 'button';
       cleanMergedBranchesOption.className = 'command-bar__branch-create';
@@ -359,7 +360,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       const onRemoteRebase = (): void => {
         rebaseMenu!.hidden = true;
         button.setAttribute('aria-expanded', 'false');
-        void fetchRemoteBranches();
+        void loadRemoteBranches();
       };
       remoteRebaseOption.addEventListener('click', onRemoteRebase);
       cleanupListeners.push(() => {
@@ -371,7 +372,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
         branchesMenu!.hidden = true;
         button.setAttribute('aria-expanded', 'false');
         branchMenuGeneration += 1;
-        options.onInsertCommand('git branch -m feature/');
+        options.onInsertCommand(CREATE_BRANCH_COMMAND);
       };
       createBranchOption.addEventListener('click', onCreateBranch);
       cleanupListeners.push(() => {
@@ -426,11 +427,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     if (!resolution.enabled) {
       return;
     }
-    if (binding.command.runOnClick) {
-      options.onRunCommand(resolution.text);
-    } else {
-      options.onInsertCommand(resolution.text);
-    }
+    options.onInsertCommand(resolution.text);
   }
 
   function openParameterDialog(binding: CommandBinding): void {
@@ -486,23 +483,22 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     remoteBranchSelect.focus();
   }
 
-  async function fetchRemoteBranches(): Promise<void> {
+  async function loadRemoteBranches(): Promise<void> {
     const repoPath = currentRepo?.repoPath;
-    if (!repoPath || !terminalRunning || isFetchingRemoteBranches) {
+    if (!repoPath || !terminalRunning || isLoadingRemoteBranches) {
       return;
     }
 
-    isFetchingRemoteBranches = true;
+    isLoadingRemoteBranches = true;
     showRepoError(null);
     updateButtons();
     try {
-      const branches = await options.onFetchRemoteBranches();
-      if (currentRepo?.repoPath.toLowerCase() !== repoPath.toLowerCase()) {
-        showRepoError('The selected repository changed while fetching; remote rebase canceled.');
+      const branches = await options.onGetRemoteBranches(repoPath);
+      if (!terminalRunning || currentRepo?.repoPath.toLowerCase() !== repoPath.toLowerCase()) {
         return;
       }
       if (branches.length === 0) {
-        showRepoError('No remote branches found after running git fetch.');
+        showRepoError('No remote branches found. Run git fetch, then reopen Rebase onto remote.');
         return;
       }
       openRemoteBranchDialog(branches);
@@ -511,7 +507,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
         error instanceof Error ? error.message : String(error),
       );
     } finally {
-      isFetchingRemoteBranches = false;
+      isLoadingRemoteBranches = false;
       updateButtons();
     }
   }
@@ -745,8 +741,9 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
     }
 
     binding.numberValues = numberValues;
+    activeBinding = null;
     parameterDialog.close();
-    dispatchCommand(binding, numberValues);
+    options.onInsertCommand(resolution.text);
   };
 
   const onCancelParameterClick = (): void => {
@@ -833,11 +830,12 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
         repo: currentRepo,
         numberValues: binding.numberValues,
       });
-      binding.button.disabled = !resolution.enabled || isFetchingRemoteBranches;
+      const loading = binding.command.id === 'interactive-rebase' && isLoadingRemoteBranches;
+      binding.button.disabled = !resolution.enabled || loading;
       binding.button.title =
         binding.command.id === 'interactive-rebase'
-          ? isFetchingRemoteBranches
-            ? 'Fetching remote branches…'
+          ? loading
+            ? 'Loading remote branches…'
             : 'Choose interactive or remote rebase'
           : binding.command.id === 'branches'
             ? 'Show local and remote branches'
@@ -952,6 +950,8 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       currentRepo = repo;
       if (repoContextChanged) {
         closeDropdownMenus();
+        remoteBranchDialog.close();
+        parameterDialog.close();
       }
       showRepoError(null);
       updateRepoDisplay();

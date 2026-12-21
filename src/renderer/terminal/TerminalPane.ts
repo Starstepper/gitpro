@@ -2,6 +2,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { parseWorkingDirectoryUri } from './osc7';
+import { insertSuggestion } from './commandInput';
 import type { ThemeMode } from '../theme';
 
 export interface TerminalPaneOptions {
@@ -15,8 +16,6 @@ export interface TerminalPaneInstance {
   element: HTMLElement;
   isRunning(): boolean;
   insertText(text: string): void;
-  runCommand(text: string): void;
-  runCommandAndWait(text: string): Promise<void>;
   getWorkingDirectory(): string | undefined;
   setWorkingDirectory(cwd: string): Promise<void>;
   onStateChange(listener: (running: boolean) => void): () => void;
@@ -182,26 +181,6 @@ export function createTerminalPane(options: TerminalPaneOptions): TerminalPaneIn
 
   const stateListeners = new Set<(running: boolean) => void>();
   const enterListeners = new Set<() => void>();
-  const promptWaiters = new Set<(ready: boolean) => void>();
-
-  function waitForNextPrompt(): Promise<boolean> {
-    return new Promise((resolve) => {
-      let timeoutId = 0;
-      const finish = (ready: boolean): void => {
-        window.clearTimeout(timeoutId);
-        promptWaiters.delete(finish);
-        resolve(ready);
-      };
-      promptWaiters.add(finish);
-      timeoutId = window.setTimeout(() => finish(false), 180_000);
-    });
-  }
-
-  function resolvePromptWaiters(ready: boolean): void {
-    for (const resolve of promptWaiters) {
-      resolve(ready);
-    }
-  }
 
   function setPtyRunning(running: boolean): void {
     if (isPtyRunning === running) {
@@ -319,7 +298,6 @@ export function createTerminalPane(options: TerminalPaneOptions): TerminalPaneIn
     const cwd = parseWorkingDirectoryUri(payload);
     if (cwd) {
       currentCwd = cwd;
-      resolvePromptWaiters(true);
       if (cwd.toLowerCase() !== lastReportedCwd?.toLowerCase()) {
         lastReportedCwd = cwd;
         options.onWorkingDirectoryChange?.(cwd);
@@ -337,7 +315,6 @@ export function createTerminalPane(options: TerminalPaneOptions): TerminalPaneIn
   const removeExitListener = window.electronAPI.terminal.onExit((event) => {
     if (event.sessionId === sessionId) {
       setPtyRunning(false);
-      resolvePromptWaiters(false);
       terminal.writeln(
         `\r\n\x1b[33m[Git Bash exited with code ${event.exitCode}]\x1b[0m`,
       );
@@ -484,33 +461,11 @@ export function createTerminalPane(options: TerminalPaneOptions): TerminalPaneIn
       if (!isPtyRunning) {
         return;
       }
-      const withoutTrailingNewlines = text.replace(/[\r\n]+$/, '');
-      window.electronAPI.terminal.sendInput(sessionId, withoutTrailingNewlines);
-      terminal.focus();
-    },
-    runCommand(text: string): void {
-      if (!isPtyRunning) {
-        return;
-      }
-      const command = text.replace(/[\r\n]+$/, '');
-      window.electronAPI.terminal.sendInput(sessionId, `\x01\x0b${command}\r`);
-      terminal.focus();
-    },
-    async runCommandAndWait(text: string): Promise<void> {
-      if (!isPtyRunning) {
-        throw new Error('Terminal session is not running.');
-      }
-      const command = text.replace(/[\r\n]+$/, '');
-      const promptReady = waitForNextPrompt();
-      window.electronAPI.terminal.sendInput(sessionId, `\x01\x0b${command}\r`);
-      terminal.focus();
-      if (!(await promptReady)) {
-        throw new Error(
-          isPtyRunning
-            ? `Timed out waiting for the terminal prompt after "${command}".`
-            : 'Terminal session ended before the command completed.',
-        );
-      }
+      insertSuggestion(
+        text,
+        (data) => window.electronAPI.terminal.sendInput(sessionId, data),
+        () => terminal.focus(),
+      );
     },
     getWorkingDirectory(): string | undefined {
       return currentCwd;
@@ -550,7 +505,6 @@ export function createTerminalPane(options: TerminalPaneOptions): TerminalPaneIn
     },
     destroy(): void {
       isDestroyed = true;
-      resolvePromptWaiters(false);
       if (resizeFrameId !== null) {
         cancelAnimationFrame(resizeFrameId);
       }

@@ -74,9 +74,6 @@ const commandBar = createCommandBar({
   onInsertCommand: (text) => {
     terminalWorkspace.insertText(text);
   },
-  onRunCommand: (text) => {
-    terminalWorkspace.runCommand(text);
-  },
   onGetBranches: async (repoPath) => {
     const result = await window.electronAPI.git.getBranches(repoPath);
     if (!result.ok) {
@@ -90,12 +87,7 @@ const commandBar = createCommandBar({
       throw new Error(result.error);
     }
   },
-  onFetchRemoteBranches: async () => {
-    const repoPath = currentRepo?.repoPath;
-    if (!repoPath) {
-      throw new Error('Select a Git repository first.');
-    }
-    await terminalWorkspace.runCommandAndWait('git fetch');
+  onGetRemoteBranches: async (repoPath) => {
     const result = await window.electronAPI.git.getRemoteBranches(repoPath);
     if (!result.ok) {
       throw new Error(result.error);

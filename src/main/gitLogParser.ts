@@ -10,7 +10,8 @@ export function parseRefDecorations(rawDecorations: string): GitRef[] {
   }
 
   const refs: GitRef[] = [];
-  for (const part of trimmed.split(',')) {
+  // Git separates decorations with ", ". A comma alone is valid in a ref name.
+  for (const part of trimmed.split(', ')) {
     const token = part.trim();
     if (!token) {
       continue;
@@ -21,28 +22,18 @@ export function parseRefDecorations(rawDecorations: string): GitRef[] {
       continue;
     }
 
-    if (token.startsWith('HEAD -> ')) {
-      const target = token.slice('HEAD -> '.length).trim();
-      if (target) {
-        refs.push({ name: target, kind: 'branch', isHeadTarget: true });
-      }
-      continue;
+    const isHeadTarget = token.startsWith('HEAD -> ');
+    const ref = token.replace(/^(HEAD -> |tag: )/, '');
+    if (ref.startsWith('refs/heads/')) {
+      const name = ref.slice('refs/heads/'.length);
+      refs.push(isHeadTarget
+        ? { name, kind: 'branch', isHeadTarget: true }
+        : { name, kind: 'branch' });
+    } else if (ref.startsWith('refs/remotes/')) {
+      refs.push({ name: ref.slice('refs/remotes/'.length), kind: 'remote' });
+    } else if (ref.startsWith('refs/tags/')) {
+      refs.push({ name: ref.slice('refs/tags/'.length), kind: 'tag' });
     }
-
-    if (token.startsWith('tag: ')) {
-      const tagName = token.slice('tag: '.length).trim();
-      if (tagName) {
-        refs.push({ name: tagName, kind: 'tag' });
-      }
-      continue;
-    }
-
-    if (token.includes('/')) {
-      refs.push({ name: token, kind: 'remote' });
-      continue;
-    }
-
-    refs.push({ name: token, kind: 'branch' });
   }
 
   return refs;
