@@ -64,7 +64,7 @@ tillfälliga repon kontrollerade återställning, delade terminaler, byte
 av aktiv terminal, grenbyte via filbevakaren, katalog utanför Git,
 simulerat mappval, senaste repo och infogning av `git status`.
 
-**Kvar att undersöka vid terminalarbetet i steg 3.** Dela terminalen,
+**Känt problem vid avslut.** Dela terminalen,
 öppna ett annat repo via mappval och avsluta appen. PTY-processerna
 ska stängas utan fel. Hjälpprocessen i `node-pty` loggade ibland
 `AttachConsole failed` även på `15bb455`. Windows-testet klarade alla
@@ -72,22 +72,38 @@ funktionskontroller och Electron avslutades med kod 0.
 
 ## 3. Dela upp stora filer efter ansvar
 
-Gör en rad i taget. Behåll komponenternas publika gränssnitt under flytten.
-Separera rena kodflyttar från ändringar av beteende.
+- [x] **Huvudprocessen.** Start och fönster ligger kvar i `main/index.ts`.
+  Menyn finns i `applicationMenu.ts`, lagring i `recentRepositoryStore.ts`
+  och IPC i `ipc/{terminal,repo,git}.ts`. Återställning och menyer fungerade.
+  Alla 16 IPC-hanterare registrerades en gång var.
+- [x] **Kommandoraden.** `AboutDialog.ts`, `RepositoryMenu.ts`, `BranchMenu.ts`
+  och `RebaseDialog.ts` ansvarar för menyer och dialoger. Kommandotext och
+  validering ligger kvar i `commands.ts`. Kontrollerat menybyte, avbryt,
+  fokus, ogiltigt antal commits och infogning av grenbyte utan Enter.
+- [x] **Grafen.** Sidladdning, synliga rader, SVG och radinnehåll finns i
+  `commitHistory.ts`, `visibleRange.ts`, `renderGraphSvg.ts` och `CommitRow.ts`.
+  Tester täcker sidgränsen 500/501 med merge, tom historik, fel, sena svar
+  och synliga rader. Hashkopiering kontrollerades med simulerat urklipp.
+- [x] **Terminalen.** Separata moduler för inmatning och urklipp, session,
+  storlek, felvy och tema. `terminalTree.ts` hanterar delningar utan DOM.
+  Navigering ligger kvar i `navigation.ts`. Kontrollerat båda delningsriktningarna,
+  Alt + pil, inmatning i aktiv session, stängning och återöppning.
+- [x] **Stilmallar.** Globala regler och temavariabler finns i `styles.css`.
+  De sju filerna i importordning motsvarar exakt den tidigare stilmallen.
+  Båda teman kontrollerades vid 740 och 1 280 pixlars fönsterbredd med
+  synlig och dold graf.
 
-| Fil i dag | Föreslagen uppdelning | Kontroll efter flytt |
-| --- | --- | --- |
-| `main/index.ts` (594 rader) | Låt start och fönster vara kvar. Flytta menyn till `applicationMenu.ts`, lagring till `recentRepositoryStore.ts` och IPC till `ipc/{terminal,repo,git}.ts`. | Start, återställning, meny och avslut fungerar. Varje IPC-hanterare registreras en gång. |
-| `renderer/commands/CommandBar.ts` (994) | Börja med `AboutDialog.ts`. Flytta sedan `RepositoryMenu.ts`, `BranchMenu.ts` och `RebaseDialog.ts`. Behåll kommandotext och validering i `commands.ts`. | Menyer stängs korrekt. Avbryt, fokus, grenbyte och ogiltigt antal commits fungerar. |
-| `renderer/graph/GraphPane.ts` (568) | Flytta sidladdning till `commitHistory.ts`, synliga rader till `visibleRange.ts`, SVG till `renderGraphSvg.ts` och radinnehåll till `CommitRow.ts`. Behåll `GraphLayout.ts` ren. | Testa sidgränsen 500/501, en merge över gränsen, tom historik, fel och sena svar. |
-| `renderer/terminal/TerminalPane.ts` (573) och `TerminalWorkspace.ts` (378) | Skilj xterm-inmatning och urklipp från sessionsstart, storleksändring och felvy. Isolera trädet för delade paneler från DOM och behåll navigering i `navigation.ts`. | Dela, byt fokus med Alt + pil, stäng och öppna igen. Bara aktiv session tar emot inmatning. |
-| `renderer/styles.css` (1 083) | Behåll globala regler och temavariabler centralt. Flytta övriga regler till layout, graf, kommandon och terminal i befintlig ordning. | Jämför båda teman i smalt och brett fönster, även med dold graf. |
+Verifierat med 61 godkända tester i 13 filer, typkontroll, produktionsbygge
+och ett automatiserat Windows-test via `npm run dev` i en projektkopia
+med separat appprofil, Git Bash och två tillfälliga repon.
 
-Använd namn som skiljer på att läsa, välja och uppdatera ett repo. Låt varje
-komponent städa sina egna lyssnare, timers och observatörer i `destroy()`.
-Samla anropen vid stängning i `renderer/main.ts`. Kommentera varför sena svar
-ignoreras och hur sidgränser hanteras. Undvik att införa generella hjälpfiler
-för kod som bara används i en komponent.
+**Uppföljning av PTY-felet från steg 2.** I `node-pty` startar
+`WindowsPtyAgent.kill()` en hjälpprocess som hämtar konsolens processlista
+samtidigt som konsolen stängs. `AttachConsole failed` återkom vid avslut.
+Ett separat försök med experimentella `useConptyDll` i testkopian
+misslyckades vid start eftersom `conpty.dll` inte hittades på förväntad
+plats. Projektet använder fortsatt Windows vanliga ConPTY. En eventuell
+ändring av PTY-hanteringen behöver testas separat i installerad app.
 
 ## 4. Mät och förbättra prestandan
 

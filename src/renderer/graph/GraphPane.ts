@@ -2,15 +2,12 @@ import type { Commit, RepoState } from '../../shared/ipc';
 import type { GraphLayout } from './GraphLayout';
 import { layoutGraph } from './GraphLayout';
 import type { ThemeMode } from '../theme';
+import { createCommitHistory } from './commitHistory';
+import { createCommitRow } from './CommitRow';
+import { renderGraphSvg } from './renderGraphSvg';
+import { ROW_HEIGHT_PX, visibleRange } from './visibleRange';
 
-const PAGE_SIZE = 500;
 const SCROLL_LOAD_THRESHOLD_PX = 200;
-const VIRTUAL_OVERSCAN_ROWS = 8;
-const ROW_HEIGHT_PX = 32;
-const LANE_WIDTH_PX = 18;
-const GRAPH_X_OFFSET_PX = 10;
-const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-const LANE_COLORS = ['#60a5fa', '#a78bfa', '#34d399', '#f472b6', '#f59e0b', '#22d3ee'];
 
 export interface GraphPaneInstance {
   element: HTMLElement;
@@ -19,20 +16,6 @@ export interface GraphPaneInstance {
   setRepo(repo: RepoState | null): void;
   refresh(): void;
   destroy(): void;
-}
-
-function formatCommitDate(isoDate: string): string {
-  const date = new Date(isoDate);
-  if (Number.isNaN(date.getTime())) {
-    return isoDate;
-  }
-  return new Intl.DateTimeFormat(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(date);
 }
 
 export function createGraphPane(): GraphPaneInstance {
@@ -114,17 +97,15 @@ export function createGraphPane(): GraphPaneInstance {
   root.append(header, body, copyToast);
 
   let currentRepo: RepoState | null = null;
-  let commits: Commit[] = [];
-  let hasMore = false;
+  const history = createCommitHistory((request) => window.electronAPI.git.getLog(request));
   let graphLayout: GraphLayout | null = null;
-  let isLoading = false;
-  let loadGeneration = 0;
   let copyGeneration = 0;
   let copyToastTimerId: number | null = null;
   let renderFrameId: number | null = null;
   let isDestroyed = false;
 
   function updateHeader(): void {
+    const { commits, hasMore, isLoading } = history;
     if (!currentRepo) {
       title.textContent = 'Graph';
       subtitle.textContent = '';
@@ -151,6 +132,7 @@ export function createGraphPane(): GraphPaneInstance {
   }
 
   function updateFooter(): void {
+    const { commits, hasMore, isLoading } = history;
     if (isLoading && commits.length > 0) {
       listFooter.textContent = 'Loading more commits…';
     } else if (hasMore) {
@@ -213,73 +195,9 @@ export function createGraphPane(): GraphPaneInstance {
     });
   }
 
-  function createCommitRow(commit: Commit): HTMLElement {
-    const row = document.createElement('div');
-    row.className = 'commit-row';
-    row.setAttribute('role', 'button');
-    row.tabIndex = 0;
-    row.setAttribute(
-      'aria-label',
-      `Copy hash for ${commit.subject || 'commit'}`,
-    );
-    const isHead = commit.refs.some((ref) => ref.isHeadTarget);
-    if (isHead) {
-      row.classList.add('commit-row--head');
-      row.setAttribute('aria-current', 'true');
-    }
-
-    const subjectWrap = document.createElement('div');
-    subjectWrap.className = 'commit-row__subject-wrap';
-
-    const subject = document.createElement('span');
-    subject.className = 'commit-row__subject';
-    subject.textContent = commit.subject || '(no commit message)';
-    subject.title = commit.subject;
-
-    const refs = document.createElement('span');
-    refs.className = 'commit-row__refs';
-    for (const ref of commit.refs) {
-      const chip = document.createElement('span');
-      chip.className = `commit-row__ref commit-row__ref--${ref.kind}`;
-      if (ref.isHeadTarget) {
-        chip.classList.add('commit-row__ref--head');
-      }
-      chip.textContent = ref.kind === 'head' ? 'HEAD' : ref.name;
-      chip.title = ref.isHeadTarget ? `${ref.name} (HEAD)` : ref.name;
-      refs.appendChild(chip);
-    }
-    subjectWrap.append(subject, refs);
-
-    const author = document.createElement('span');
-    author.className = 'commit-row__author';
-    author.textContent = commit.authorName;
-    author.title = commit.authorEmail
-      ? `${commit.authorName} <${commit.authorEmail}>`
-      : commit.authorName;
-
-    const date = document.createElement('span');
-    date.className = 'commit-row__date';
-    date.textContent = formatCommitDate(commit.authorDate);
-    date.title = commit.authorDate;
-
-    const hash = document.createElement('span');
-    hash.className = 'commit-row__hash';
-    hash.textContent = commit.shortHash;
-    hash.title = commit.hash;
-
-    row.append(subjectWrap, author, date, hash);
-    row.addEventListener('click', () => activateCommitRow(commit));
-    row.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        activateCommitRow(commit);
-      }
-    });
-    return row;
-  }
-
   function renderGraph(): void {
     listRows.replaceChildren();
+    const { commits } = history;
 
     if (commits.length === 0) {
       listRows.style.height = '0px';
@@ -287,83 +205,12 @@ export function createGraphPane(): GraphPaneInstance {
     }
 
     graphLayout ??= layoutGraph(commits);
-    const layout = graphLayout;
-    const graphWidth = Math.max(36, layout.laneCount * LANE_WIDTH_PX + 18);
     const totalHeight = commits.length * ROW_HEIGHT_PX;
-    const viewportHeight = Math.max(ROW_HEIGHT_PX, listContainer.clientHeight);
-    const firstVisibleRow = Math.min(
-      commits.length,
-      Math.floor(listContainer.scrollTop / ROW_HEIGHT_PX),
-    );
-    const visibleStart = Math.max(0, firstVisibleRow - VIRTUAL_OVERSCAN_ROWS);
-    const visibleEnd = Math.min(
-      commits.length,
-      Math.ceil((listContainer.scrollTop + viewportHeight) / ROW_HEIGHT_PX) +
-        VIRTUAL_OVERSCAN_ROWS,
-    );
-    const visibleTop = visibleStart * ROW_HEIGHT_PX;
-    const visibleHeight = Math.max(ROW_HEIGHT_PX, (visibleEnd - visibleStart) * ROW_HEIGHT_PX);
+    const range = visibleRange(commits.length, listContainer.scrollTop, listContainer.clientHeight);
+    const { visibleStart, visibleEnd } = range;
+    const { graphCanvas, graphWidth } = renderGraphSvg(graphLayout, range);
 
     listRows.style.height = `${totalHeight}px`;
-
-    const graphCanvas = document.createElementNS(SVG_NAMESPACE, 'svg');
-    graphCanvas.classList.add('commit-list__graph');
-    graphCanvas.setAttribute('aria-hidden', 'true');
-    graphCanvas.setAttribute('width', String(graphWidth));
-    graphCanvas.setAttribute('height', String(visibleHeight));
-    graphCanvas.setAttribute(
-      'viewBox',
-      `0 ${visibleTop} ${graphWidth} ${visibleHeight}`,
-    );
-    graphCanvas.style.top = `${visibleTop}px`;
-
-    for (const edge of layout.edges) {
-      if (edge.toRow < visibleStart || edge.fromRow >= visibleEnd) {
-        continue;
-      }
-      const fromX = GRAPH_X_OFFSET_PX + edge.fromLane * LANE_WIDTH_PX;
-      const toX = GRAPH_X_OFFSET_PX + edge.toLane * LANE_WIDTH_PX;
-      const fromY = edge.fromRow * ROW_HEIGHT_PX + ROW_HEIGHT_PX / 2;
-      const toY = edge.toRow * ROW_HEIGHT_PX + ROW_HEIGHT_PX / 2;
-      const midY = fromY + (toY - fromY) / 2;
-
-      const path = document.createElementNS(SVG_NAMESPACE, 'path');
-      path.setAttribute(
-        'd',
-        fromX === toX
-          ? `M ${fromX} ${fromY} L ${toX} ${toY}`
-          : `M ${fromX} ${fromY} C ${fromX} ${midY}, ${toX} ${midY}, ${toX} ${toY}`,
-      );
-      path.setAttribute('fill', 'none');
-      path.setAttribute('stroke', LANE_COLORS[edge.colorIndex % LANE_COLORS.length]);
-      path.setAttribute('stroke-width', '2');
-      graphCanvas.appendChild(path);
-    }
-
-    for (let row = visibleStart; row < visibleEnd; row += 1) {
-      const node = layout.nodes[row];
-      if (!node) {
-        continue;
-      }
-      const x = GRAPH_X_OFFSET_PX + node.lane * LANE_WIDTH_PX;
-      const y = node.row * ROW_HEIGHT_PX + ROW_HEIGHT_PX / 2;
-      const dot = document.createElementNS(SVG_NAMESPACE, 'circle');
-      const isHead = node.commit.refs.some((ref) => ref.isHeadTarget);
-      dot.setAttribute('cx', String(x));
-      dot.setAttribute('cy', String(y));
-      dot.setAttribute('r', isHead ? '5' : '4');
-      dot.setAttribute('fill', LANE_COLORS[node.lane % LANE_COLORS.length]);
-      dot.setAttribute('stroke', isHead ? '#f8fafc' : '#1b1e25');
-      dot.setAttribute('stroke-width', isHead ? '2.5' : '2');
-      dot.style.pointerEvents = 'auto';
-      const dotTitle = document.createElementNS(SVG_NAMESPACE, 'title');
-      dotTitle.textContent = node.commit.hash;
-      dot.appendChild(dotTitle);
-      if (isHead) {
-        dot.classList.add('commit-graph__head');
-      }
-      graphCanvas.appendChild(dot);
-    }
 
     listRows.prepend(graphCanvas);
 
@@ -373,7 +220,7 @@ export function createGraphPane(): GraphPaneInstance {
       if (!commit) {
         continue;
       }
-      const element = createCommitRow(commit);
+      const element = createCommitRow(commit, activateCommitRow);
       element.style.top = `${row * ROW_HEIGHT_PX}px`;
       element.style.left = `${graphWidth}px`;
       element.style.width = `calc(100% - ${graphWidth}px)`;
@@ -404,32 +251,22 @@ export function createGraphPane(): GraphPaneInstance {
     emptyState.hidden = true;
     errorBanner.hidden = false;
     errorBanner.textContent = message;
-    listContainer.hidden = commits.length === 0;
+    listContainer.hidden = history.commits.length === 0;
   }
 
-  async function loadPage(skip: number, reset: boolean): Promise<void> {
+  async function loadPage(reset: boolean): Promise<void> {
     if (!currentRepo || isDestroyed) {
       return;
     }
 
-    const generation = reset ? ++loadGeneration : loadGeneration;
-    const targetRepoPath = currentRepo.repoPath;
-
-    isLoading = true;
+    const target = currentRepo;
+    const pending = history.load(target.repoPath, reset);
     updateHeader();
     updateFooter();
-
-    const result = await window.electronAPI.git.getLog({
-      repoPath: targetRepoPath,
-      limit: PAGE_SIZE,
-      skip,
-    });
-
-    if (isDestroyed || generation !== loadGeneration) {
+    const result = await pending;
+    if (!result || isDestroyed || currentRepo !== target || history.isLoading) {
       return;
     }
-
-    isLoading = false;
 
     if (!result.ok) {
       showErrorState(result.error);
@@ -441,24 +278,18 @@ export function createGraphPane(): GraphPaneInstance {
     errorBanner.hidden = true;
 
     if (reset && result.isEmptyRepo) {
-      commits = [];
       graphLayout = null;
-      hasMore = false;
       showEmptyRepoState();
       updateHeader();
       return;
     }
 
     if (reset) {
-      commits = [];
-      graphLayout = null;
       listRows.replaceChildren();
       listContainer.scrollTop = 0;
     }
 
-    commits.push(...result.commits);
     graphLayout = null;
-    hasMore = result.hasMore;
 
     emptyState.hidden = true;
     listContainer.hidden = false;
@@ -469,21 +300,21 @@ export function createGraphPane(): GraphPaneInstance {
 
   const onScroll = (): void => {
     scheduleVirtualRender();
-    if (isLoading || !hasMore || !currentRepo) {
+    if (history.isLoading || !history.hasMore || !currentRepo) {
       return;
     }
     const distanceFromBottom =
       listContainer.scrollHeight - listContainer.scrollTop - listContainer.clientHeight;
     if (distanceFromBottom <= SCROLL_LOAD_THRESHOLD_PX) {
-      void loadPage(commits.length, false);
+      void loadPage(false);
     }
   };
 
   const onRefreshClick = (): void => {
-    if (!currentRepo || isLoading) {
+    if (!currentRepo || history.isLoading) {
       return;
     }
-    void loadPage(0, true);
+    void loadPage(true);
   };
 
   const onThemeClick = (): void => {
@@ -519,11 +350,8 @@ export function createGraphPane(): GraphPaneInstance {
     },
     setRepo(repo: RepoState | null): void {
       currentRepo = repo;
-      loadGeneration += 1;
-      commits = [];
+      history.clear();
       graphLayout = null;
-      hasMore = false;
-      isLoading = false;
       copyGeneration += 1;
       if (copyToastTimerId !== null) {
         window.clearTimeout(copyToastTimerId);
@@ -541,16 +369,17 @@ export function createGraphPane(): GraphPaneInstance {
       errorBanner.hidden = true;
       listContainer.hidden = false;
       listRows.replaceChildren();
-      void loadPage(0, true);
+      void loadPage(true);
     },
     refresh(): void {
       if (!currentRepo) {
         return;
       }
-      void loadPage(0, true);
+      void loadPage(true);
     },
     destroy(): void {
       isDestroyed = true;
+      history.clear();
       if (renderFrameId !== null) {
         cancelAnimationFrame(renderFrameId);
       }

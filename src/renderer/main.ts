@@ -1,4 +1,10 @@
 import './styles.css';
+import './layout/layout.css';
+import './graph/graph.css';
+import './layout/rightPane.css';
+import './terminal/workspace.css';
+import './commands/commands.css';
+import './terminal/terminal.css';
 import { createRepositoryController } from './repositoryController';
 import { createCommandBar } from './commands/CommandBar';
 import { createGraphPane } from './graph/GraphPane';
@@ -56,7 +62,7 @@ const terminalWorkspace = createTerminalWorkspace({
   },
 });
 terminalWorkspace.setTheme(graphPane.getTheme());
-graphPane.onThemeChange((theme) => terminalWorkspace.setTheme(theme));
+const removeThemeListener = graphPane.onThemeChange((theme) => terminalWorkspace.setTheme(theme));
 
 const commandBar = createCommandBar({
   isTerminalRunning: () => terminalWorkspace.isRunning(),
@@ -114,9 +120,10 @@ const removeSplitTerminalListener = window.electronAPI.app.onSplitTerminal((dire
   terminalWorkspace.split(direction);
 });
 
-welcomePickButton.addEventListener('click', () => {
+function onWelcomePick(): void {
   void repositories.pick();
-});
+}
+welcomePickButton.addEventListener('click', onWelcomePick);
 
 const rightPane = document.createElement('div');
 rightPane.className = 'right-pane';
@@ -138,6 +145,8 @@ const removeGraphToggleListener = window.electronAPI.app.onToggleGraph(() => {
 window.electronAPI.app.reportGraphVisibility(true);
 
 window.addEventListener('beforeunload', () => {
+  welcomePickButton.removeEventListener('click', onWelcomePick);
+  removeThemeListener();
   removeSplitTerminalListener();
   removeGraphToggleListener();
   removeAboutListener();

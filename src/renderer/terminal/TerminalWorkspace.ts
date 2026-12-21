@@ -3,6 +3,7 @@ import type { TerminalSplitDirection } from '../../shared/ipc';
 import type { ThemeMode } from '../theme';
 import { findTerminalInDirection, type TerminalArrowDirection } from './navigation';
 import { createTerminalPane, type TerminalPaneInstance } from './TerminalPane';
+import { createTerminalTree, type TerminalLeaf } from './terminalTree';
 
 const ARROW_DIRECTIONS: Partial<Record<string, TerminalArrowDirection>> = {
   ArrowLeft: 'left',
@@ -29,23 +30,18 @@ export interface TerminalWorkspaceInstance {
   destroy(): void;
 }
 
-interface TerminalRecord {
-  kind: 'terminal';
+interface TerminalView {
   pane: TerminalPaneInstance;
   wrapper: HTMLDivElement;
-  parent: TerminalSplit | null;
+  destroy(): void;
 }
 
-interface TerminalSplit {
-  kind: 'split';
+interface SplitView {
   element: HTMLDivElement;
   layout: SplitPaneInstance;
-  first: TerminalNode;
-  second: TerminalNode;
-  parent: TerminalSplit | null;
 }
 
-type TerminalNode = TerminalRecord | TerminalSplit;
+type TerminalRecord = TerminalLeaf<TerminalView, SplitView>;
 
 export function createTerminalWorkspace(
   options: TerminalWorkspaceOptions,
@@ -72,7 +68,7 @@ export function createTerminalWorkspace(
   const stateListeners = new Set<(running: boolean) => void>();
   const commandEnteredListeners = new Set<() => void>();
   let activeRecord: TerminalRecord | null = null;
-  let layoutRoot: TerminalNode | null = null;
+  const tree = createTerminalTree<TerminalView, SplitView>();
   let lastWorkingDirectory: string | undefined;
   let nextSessionId = 1;
   let graphVisible = true;
@@ -119,26 +115,32 @@ export function createTerminalWorkspace(
     const wrapper = document.createElement('div');
     wrapper.className = 'terminal-workspace__leaf';
     wrapper.appendChild(pane.element);
-    record = { kind: 'terminal', pane, wrapper, parent: null };
-    wrapper.addEventListener('pointerdown', () => setActive(record));
-    pane.onStateChange(() => {
+    const activate = () => setActive(record);
+    wrapper.addEventListener('pointerdown', activate);
+    const removeState = pane.onStateChange(() => {
       if (activeRecord === record) {
         notifyStateChange();
       }
     });
-    pane.onCommandEntered(() => {
+    const removeEnter = pane.onCommandEntered(() => {
       if (activeRecord === record) {
         for (const listener of commandEnteredListeners) {
           listener();
         }
       }
     });
+    record = tree.add({
+      pane,
+      wrapper,
+      destroy() {
+        wrapper.removeEventListener('pointerdown', activate);
+        removeState();
+        removeEnter();
+        pane.destroy();
+      },
+    });
     records.push(record);
     return record;
-  }
-
-  function getFirstRecord(node: TerminalNode): TerminalRecord {
-    return node.kind === 'terminal' ? node : getFirstRecord(node.first);
   }
 
   function closeRecord(record: TerminalRecord): void {
@@ -147,36 +149,22 @@ export function createTerminalWorkspace(
       return;
     }
 
-    let nextActive: TerminalRecord | null = null;
-    const parent = record.parent;
-    if (parent) {
-      const sibling = parent.first === record ? parent.second : parent.first;
-      const grandparent = parent.parent;
-      const siblingElement = sibling.kind === 'terminal' ? sibling.wrapper : sibling.element;
-      siblingElement.remove();
-      parent.element.replaceWith(siblingElement);
-      parent.layout.destroy();
-      sibling.parent = grandparent;
-      if (grandparent) {
-        if (grandparent.first === parent) {
-          grandparent.first = sibling;
-        } else {
-          grandparent.second = sibling;
-        }
-      } else {
-        layoutRoot = sibling;
-      }
-      nextActive = getFirstRecord(sibling);
+    const removed = tree.remove(record);
+    if (removed) {
+      const { sibling, view } = removed;
+      const element = sibling.kind === 'terminal' ? sibling.wrapper : sibling.view.element;
+      element.remove();
+      view.element.replaceWith(element);
+      view.layout.destroy();
     } else {
       record.wrapper.remove();
-      layoutRoot = null;
     }
 
     records.splice(recordIndex, 1);
-    record.pane.destroy();
+    record.destroy();
 
     if (activeRecord === record) {
-      activeRecord = nextActive;
+      activeRecord = removed?.nextActive ?? null;
       for (const item of records) {
         item.wrapper.classList.toggle('terminal-workspace__leaf--active', item === activeRecord);
       }
@@ -201,7 +189,6 @@ export function createTerminalWorkspace(
 
   function startNewTerminal(cwd: string): Promise<void> {
     const record = createRecord();
-    layoutRoot = record;
     body.replaceChildren(record.wrapper);
     setActive(record);
     lastWorkingDirectory = cwd;
@@ -223,7 +210,6 @@ export function createTerminalWorkspace(
     const splitContainer = document.createElement('div');
     splitContainer.className = 'terminal-workspace__split';
     source.wrapper.replaceWith(splitContainer);
-    const parent = source.parent;
     const layout = createSplitPane({
       container: splitContainer,
       left: source.wrapper,
@@ -233,25 +219,7 @@ export function createTerminalWorkspace(
       minRightWidth: 120,
       ariaLabel: 'Resize terminal panes',
     });
-    const split: TerminalSplit = {
-      kind: 'split',
-      element: splitContainer,
-      layout,
-      first: source,
-      second: next,
-      parent,
-    };
-    source.parent = split;
-    next.parent = split;
-    if (parent) {
-      if (parent.first === source) {
-        parent.first = split;
-      } else {
-        parent.second = split;
-      }
-    } else {
-      layoutRoot = split;
-    }
+    tree.split(source, next, { element: splitContainer, layout });
     setActive(next);
     lastWorkingDirectory = cwd;
     void next.pane.setWorkingDirectory(cwd);
@@ -293,7 +261,6 @@ export function createTerminalWorkspace(
 
   const initialRecord = createRecord();
   activeRecord = initialRecord;
-  layoutRoot = initialRecord;
   initialRecord.wrapper.classList.add('terminal-workspace__leaf--active');
   body.appendChild(initialRecord.wrapper);
 
@@ -348,16 +315,9 @@ export function createTerminalWorkspace(
     destroy(): void {
       newTerminalButton.removeEventListener('click', onNewTerminalClick);
       root.removeEventListener('keydown', onTerminalKeyDown, true);
-      function destroyLayout(node: TerminalNode | null): void {
-        if (node?.kind === 'split') {
-          node.layout.destroy();
-          destroyLayout(node.first);
-          destroyLayout(node.second);
-        }
-      }
-      destroyLayout(layoutRoot);
+      tree.visitSplits(({ layout }) => layout.destroy());
       for (const record of records) {
-        record.pane.destroy();
+        record.destroy();
       }
       stateListeners.clear();
       commandEnteredListeners.clear();
