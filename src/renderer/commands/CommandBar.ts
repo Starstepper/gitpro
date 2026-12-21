@@ -13,13 +13,11 @@ export interface CommandBarOptions {
   isTerminalRunning(): boolean;
   onPickRepo(): void;
   onOpenRecentRepo(repoPath: string): void;
-  onRefreshRepo(): void;
   onInsertCommand(text: string): void;
   onGetRemoteBranches(repoPath: string): Promise<string[]>;
   onGetBranches(repoPath: string): Promise<GitBranches>;
   onDeleteBranch(repoPath: string, branch: string): Promise<void>;
   onStateChangeSubscribe(listener: (running: boolean) => void): () => void;
-  onCommandEnteredSubscribe(listener: () => void): () => void;
 }
 
 export interface CommandBarInstance {
@@ -195,7 +193,7 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
 
   let currentRepo: RepoState | null = null;
   let terminalRunning = options.isTerminalRunning();
-  let refreshTimerId: number | null = null;
+  let repoGeneration = 0;
   let activeBinding: CommandBinding | null = null;
   let isLoadingRemoteBranches = false;
   let branchMenuGeneration = 0;
@@ -489,12 +487,13 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       return;
     }
 
+    const generation = repoGeneration;
     isLoadingRemoteBranches = true;
     showRepoError(null);
     updateButtons();
     try {
       const branches = await options.onGetRemoteBranches(repoPath);
-      if (!terminalRunning || currentRepo?.repoPath.toLowerCase() !== repoPath.toLowerCase()) {
+      if (!terminalRunning || generation !== repoGeneration) {
         return;
       }
       if (branches.length === 0) {
@@ -503,12 +502,14 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       }
       openRemoteBranchDialog(branches);
     } catch (error) {
-      showRepoError(
-        error instanceof Error ? error.message : String(error),
-      );
+      if (generation === repoGeneration) {
+        showRepoError(error instanceof Error ? error.message : String(error));
+      }
     } finally {
-      isLoadingRemoteBranches = false;
-      updateButtons();
+      if (generation === repoGeneration) {
+        isLoadingRemoteBranches = false;
+        updateButtons();
+      }
     }
   }
 
@@ -623,17 +624,21 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       return;
     }
 
+    const generation = repoGeneration;
     deleteButton.disabled = true;
     try {
       await options.onDeleteBranch(repoPath, branch);
+      if (generation !== repoGeneration) {
+        return;
+      }
       showRepoError(null);
-      if (
-        !menu.hidden &&
-        currentRepo?.repoPath.toLowerCase() === repoPath.toLowerCase()
-      ) {
+      if (!menu.hidden) {
         await loadBranches(content, menu, repoPath, menuButton);
       }
     } catch (error) {
+      if (generation !== repoGeneration) {
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
       showRepoError(message);
       deleteButton.disabled =
@@ -908,30 +913,6 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
   });
   cleanupListeners.push(unsubRunning);
 
-  const unsubEnter = options.onCommandEnteredSubscribe(() => {
-    if (!currentRepo) {
-      return;
-    }
-    if (refreshTimerId !== null) {
-      window.clearTimeout(refreshTimerId);
-    }
-    refreshTimerId = window.setTimeout(() => {
-      refreshTimerId = null;
-      options.onRefreshRepo();
-    }, 300);
-  });
-  cleanupListeners.push(unsubEnter);
-
-  const onWindowFocus = (): void => {
-    if (currentRepo) {
-      options.onRefreshRepo();
-    }
-  };
-  window.addEventListener('focus', onWindowFocus);
-  cleanupListeners.push(() => {
-    window.removeEventListener('focus', onWindowFocus);
-  });
-
   updateRepoDisplay();
   updateButtons();
 
@@ -949,6 +930,8 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
         currentRepo?.branch !== repo?.branch;
       currentRepo = repo;
       if (repoContextChanged) {
+        repoGeneration += 1;
+        isLoadingRemoteBranches = false;
         closeDropdownMenus();
         remoteBranchDialog.close();
         parameterDialog.close();
@@ -982,9 +965,8 @@ export function createCommandBar(options: CommandBarOptions): CommandBarInstance
       showRepoError(message);
     },
     destroy(): void {
-      if (refreshTimerId !== null) {
-        window.clearTimeout(refreshTimerId);
-      }
+      repoGeneration += 1;
+      branchMenuGeneration += 1;
       for (const cleanup of cleanupListeners) {
         cleanup();
       }

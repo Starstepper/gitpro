@@ -45,26 +45,30 @@ Inga fetch- eller push-kommandon kördes.
 
 ## 2. Samla ansvaret för valt repo och uppdateringar
 
-I dag kan mappval, OSC 7 från terminalen, Enter, fönsterfokus och
-filbevakning starta överlappande uppdateringar. `refreshRepository` läser
-`currentRepo.branch` efter ett `await` trots att terminalen då kan ha lämnat
-repot. Även `REPO_GET_STATE` i huvudprocessen skriver tillbaka en sökväg
-efter ett asynkront anrop. Följande scenarier behöver reproduceras i test.
+- [x] `src/main/repositorySession.ts` samordnar återställning, mappval,
+  senaste repo och terminalbyte. Statusläsning är skrivskyddad. Bevakare
+  som startar för sent stängs och deras händelser ignoreras.
+- [x] `src/renderer/repositoryController.ts` hanterar val, OSC 7, Enter,
+  fönsterfokus och Git-meddelanden. Terminalbyte startar inte om skalet.
+  Kommandoförslag är avstängda medan terminalens sökväg kontrolleras.
+- [x] Regressionstester i `repositorySession.test.ts` och
+  `repositoryController.test.ts` styr svarsordning och tid. Starta en
+  läsning för A och byt till B eller lämna repot innan A svarar. Tidigare
+  kunde A återställas eller en tom reporeferens läsas. Nu följer graf,
+  kommandon och bevakare senaste valet även om A svarar med fel.
+  En Git-signal under en statusläsning utlöser en ny läsning.
 
-- [ ] Flytta val, byte och avregistrering av bevakare till
-  `src/main/repositorySession.ts`. Låt en statusläsning vara skrivskyddad.
-  Samordna mappval, senaste repo och terminalbyte så att ett sent svar för
-  A aldrig kan ersätta ett senare val av B.
-- [ ] Samla `activateRepository`, `refreshRepository` och
-  `syncRepoToTerminalCwd` i `src/renderer/repositoryController.ts`.
-  Flytta tidsstyrning för Enter och fokus från kommandoraden hit.
-  Skilj på byte av repo, uppdatering av samma repo och inget repo.
-  En sökväg från terminalen ska aldrig starta om terminalen.
-- [ ] Testa med styrda svar i omvänd ordning och simulerad tid i Vitest.
-  Byt A → B, lämna A under en läsning och växla aktiv terminal.
-  Graf, kommandon och bevakare ska följa senaste valet. Ett sent fel från
-  A får inte visas i B. Ett nytt Git-meddelande under pågående läsning ska
-  följas av en uppdatering.
+Verifierat med 53 godkända tester, typkontroll och produktionsbygge.
+Ett automatiserat Windows-test med `npm run dev`, Git Bash och två
+tillfälliga repon kontrollerade återställning, delade terminaler, byte
+av aktiv terminal, grenbyte via filbevakaren, katalog utanför Git,
+simulerat mappval, senaste repo och infogning av `git status`.
+
+**Kvar att undersöka vid terminalarbetet i steg 3.** Dela terminalen,
+öppna ett annat repo via mappval och avsluta appen. PTY-processerna
+ska stängas utan fel. Hjälpprocessen i `node-pty` loggade ibland
+`AttachConsole failed` även på `15bb455`. Windows-testet klarade alla
+funktionskontroller och Electron avslutades med kod 0.
 
 ## 3. Dela upp stora filer efter ansvar
 

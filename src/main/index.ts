@@ -6,8 +6,6 @@ import {
   type GitCommitDetailsRequest,
   type GitLogRequest,
   type GitLogResult,
-  type RepoGetStateResult,
-  type RepoPickResult,
   type RepoRecentResult,
   type RepoState,
   type TerminalSetShellPathResult,
@@ -25,7 +23,8 @@ import {
   readRemoteBranches,
 } from './gitRunner';
 import { PtyManager } from './ptyManager';
-import { watchRepository, type RepositoryWatcher } from './repoWatcher';
+import { watchRepository } from './repoWatcher';
+import { createRepositorySession } from './repositorySession';
 import {
   addRecentRepository,
   MAX_RECENT_REPOSITORIES,
@@ -36,10 +35,6 @@ const isDev = process.argv.includes('--dev');
 
 const ptyManager = new PtyManager();
 let mainWindow: BrowserWindow | null = null;
-let selectedRepoPath: string | null = null;
-let repositoryWatcher: RepositoryWatcher | null = null;
-let watcherGeneration = 0;
-let terminalRepoUpdateQueue = Promise.resolve();
 let recentRepoPaths: string[] = [];
 
 function getRecentRepositoriesFilePath(): string {
@@ -82,7 +77,8 @@ async function getRecentRepositoryStates(): Promise<RepoRecentResult> {
   const repositories: RepoState[] = [];
   const validPaths: string[] = [];
 
-  for (const repoPath of recentRepoPaths) {
+  const snapshot = recentRepoPaths;
+  for (const repoPath of snapshot) {
     const inspection = await inspectGitRepository(repoPath);
     if (!inspection.ok) {
       if (inspection.reason === 'git-not-found') {
@@ -94,7 +90,7 @@ async function getRecentRepositoryStates(): Promise<RepoRecentResult> {
     validPaths.push(inspection.repo.repoPath);
   }
 
-  if (validPaths.length !== recentRepoPaths.length) {
+  if (recentRepoPaths === snapshot && validPaths.length !== snapshot.length) {
     recentRepoPaths = validPaths;
     try {
       const filePath = getRecentRepositoriesFilePath();
@@ -107,74 +103,17 @@ async function getRecentRepositoryStates(): Promise<RepoRecentResult> {
   return { ok: true, repositories };
 }
 
-function clearSelectedRepository(): void {
-  selectedRepoPath = null;
-  watcherGeneration += 1;
-  repositoryWatcher?.close();
-  repositoryWatcher = null;
-}
-
-function watchSelectedRepository(repoPath: string): void {
-  const generation = ++watcherGeneration;
-  repositoryWatcher?.close();
-  repositoryWatcher = null;
-
-  void watchRepository(
-    repoPath,
-    () => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send(IPC_CHANNELS.REPO_CHANGED);
-      }
-    },
-    (error) => {
-      console.error(`Repository watcher error for "${repoPath}":`, error);
-    },
-  ).then(
-    (watcher) => {
-      if (generation !== watcherGeneration) {
-        watcher.close();
-        return;
-      }
-      repositoryWatcher = watcher;
-    },
-    (error: unknown) => {
-      console.error(`Failed to watch repository "${repoPath}":`, error);
-    },
-  );
-}
-
-function setRepositoryFromTerminalCwd(cwd: unknown): Promise<RepoGetStateResult> {
-  if (typeof cwd !== 'string' || cwd.trim().length === 0) {
-    return Promise.resolve({ ok: false, error: 'Terminal working directory is invalid.' });
-  }
-
-  const result = terminalRepoUpdateQueue.then(async (): Promise<RepoGetStateResult> => {
-    const inspection = await inspectGitRepository(cwd);
-    if (!inspection.ok) {
-      if (inspection.reason === 'not-repository') {
-        clearSelectedRepository();
-        return { ok: true, repo: null };
-      }
-      return { ok: false, error: inspection.error };
+const repositorySession = createRepositorySession({
+  inspect: inspectGitRepository,
+  watch: watchRepository,
+  remember: rememberRepository,
+  recentPaths: () => recentRepoPaths,
+  onChanged() {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(IPC_CHANNELS.REPO_CHANGED);
     }
-
-    const nextRepoPath = inspection.repo.repoPath;
-    rememberRepository(nextRepoPath);
-    if (
-      !selectedRepoPath ||
-      path.resolve(selectedRepoPath).toLowerCase() !== path.resolve(nextRepoPath).toLowerCase()
-    ) {
-      selectedRepoPath = nextRepoPath;
-      watchSelectedRepository(nextRepoPath);
-    }
-    return { ok: true, repo: inspection.repo };
-  });
-  terminalRepoUpdateQueue = result.then(
-    () => undefined,
-    () => undefined,
-  );
-  return result;
-}
+  },
+});
 
 function getConfigFilePath(): string {
   return path.join(app.getPath('userData'), 'config.json');
@@ -202,7 +141,7 @@ function registerIpcHandlers(): void {
       }
 
       try {
-        const targetCwd = options.cwd ?? selectedRepoPath ?? undefined;
+        const targetCwd = options.cwd ?? repositorySession.selectedPath ?? undefined;
         ptyManager.start(
           options.sessionId,
           resolution.shellPath,
@@ -267,31 +206,18 @@ function registerIpcHandlers(): void {
     },
   );
 
-  ipcMain.handle(IPC_CHANNELS.REPO_PICK, async (): Promise<RepoPickResult> => {
-    const dialogOptions: Electron.OpenDialogOptions = {
-      title: 'Select Git Repository Folder',
-      properties: ['openDirectory'],
-    };
-
-    const result = mainWindow
-      ? await dialog.showOpenDialog(mainWindow, dialogOptions)
-      : await dialog.showOpenDialog(dialogOptions);
-
-    if (result.canceled || result.filePaths.length === 0) {
-      return { ok: true, canceled: true };
-    }
-
-    const pickedPath = result.filePaths[0];
-    const inspection = await inspectGitRepository(pickedPath);
-    if (!inspection.ok) {
-      return { ok: false, error: inspection.error };
-    }
-
-    selectedRepoPath = inspection.repo.repoPath;
-    rememberRepository(selectedRepoPath);
-    watchSelectedRepository(selectedRepoPath);
-    return { ok: true, canceled: false, repo: inspection.repo };
-  });
+  ipcMain.handle(IPC_CHANNELS.REPO_PICK, () =>
+    repositorySession.pick(async () => {
+      const dialogOptions: Electron.OpenDialogOptions = {
+        title: 'Select Git Repository Folder',
+        properties: ['openDirectory'],
+      };
+      const result = mainWindow
+        ? await dialog.showOpenDialog(mainWindow, dialogOptions)
+        : await dialog.showOpenDialog(dialogOptions);
+      return result.canceled ? undefined : result.filePaths[0];
+    }),
+  );
 
   ipcMain.handle(IPC_CHANNELS.REPO_GET_RECENT, (): Promise<RepoRecentResult> =>
     getRecentRepositoryStates(),
@@ -299,48 +225,14 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(
     IPC_CHANNELS.REPO_OPEN_RECENT,
-    async (_event, repoPath: unknown): Promise<RepoPickResult> => {
-      if (typeof repoPath !== 'string' || !repoPath.trim()) {
-        return { ok: false, error: 'Invalid recent repository path.' };
-      }
-      const requestedPath = path.resolve(repoPath).toLowerCase();
-      if (
-        !recentRepoPaths.some(
-          (candidate) => path.resolve(candidate).toLowerCase() === requestedPath,
-        )
-      ) {
-        return { ok: false, error: 'This repository is no longer in recent history.' };
-      }
-
-      const inspection = await inspectGitRepository(repoPath);
-      if (!inspection.ok) {
-        return { ok: false, error: inspection.error };
-      }
-
-      selectedRepoPath = inspection.repo.repoPath;
-      rememberRepository(selectedRepoPath);
-      watchSelectedRepository(selectedRepoPath);
-      return { ok: true, canceled: false, repo: inspection.repo };
-    },
+    (_event, repoPath: unknown) => repositorySession.openRecent(repoPath),
   );
 
-  ipcMain.handle(IPC_CHANNELS.REPO_GET_STATE, async (): Promise<RepoGetStateResult> => {
-    if (!selectedRepoPath) {
-      return { ok: true, repo: null };
-    }
-
-    const inspection = await inspectGitRepository(selectedRepoPath);
-    if (!inspection.ok) {
-      return { ok: false, error: inspection.error };
-    }
-
-    selectedRepoPath = inspection.repo.repoPath;
-    return { ok: true, repo: inspection.repo };
-  });
+  ipcMain.handle(IPC_CHANNELS.REPO_GET_STATE, () => repositorySession.getState());
 
   ipcMain.handle(
     IPC_CHANNELS.REPO_SET_TERMINAL_CWD,
-    (_event, cwd: unknown): Promise<RepoGetStateResult> => setRepositoryFromTerminalCwd(cwd),
+    (_event, cwd: unknown) => repositorySession.setTerminalCwd(cwd),
   );
 
   ipcMain.handle(
@@ -551,23 +443,10 @@ function createMainWindow(): void {
 app.whenReady().then(() => {
   configureApplicationMenu();
   loadRecentRepositoryPaths();
-  void getRecentRepositoryStates()
-    .then(
-      (result) => {
-        if (!result.ok) {
-          console.error('Failed to restore recent repository history:', result.error);
-          return;
-        }
-        const lastRepo = result.repositories[0];
-        if (lastRepo) {
-          selectedRepoPath = lastRepo.repoPath;
-          watchSelectedRepository(lastRepo.repoPath);
-        }
-      },
-      (error: unknown) => {
-        console.error('Failed to restore recent repository history:', error);
-      },
-    )
+  void repositorySession.restore(getRecentRepositoryStates)
+    .catch((error: unknown) => {
+      console.error('Failed to restore recent repository history:', error);
+    })
     .then(() => {
       registerIpcHandlers();
       createMainWindow();
@@ -581,9 +460,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
-  watcherGeneration += 1;
-  repositoryWatcher?.close();
-  repositoryWatcher = null;
+  repositorySession.destroy();
   ptyManager.dispose();
 });
 

@@ -15,6 +15,10 @@ Suggestions insert text into the active terminal and return focus to it.
 They preserve existing input and leave Enter to you, including **Status**
 and **Fetch**. Review the entire line before pressing Enter.
 
+When you switch terminals or change directories, suggestions are disabled
+while Git Pro checks the active directory. Outside a Git repository, the
+graph clears and suggestions stay disabled. You can keep using Git Bash.
+
 - **Branches → Create new branch** inserts `git branch feature/`. Complete
   the name to create a branch and stay on the current one.
 - Selecting a branch inserts `git checkout <branch>`. Remote branches use
