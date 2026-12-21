@@ -84,6 +84,18 @@ export interface GitRef {
   isHeadTarget?: boolean;
 }
 
+export interface GraphBranch {
+  name: string;
+  kind: 'branch' | 'remote';
+  hash: string;
+  upstream?: {
+    name: string;
+    ahead: number;
+    behind: number;
+    gone: boolean;
+  };
+}
+
 export interface Commit {
   hash: string;
   shortHash: string;
@@ -114,6 +126,8 @@ export type GitLogResult =
   | {
       ok: true;
       commits: Commit[];
+      /** All branch tips, including those outside the first page. */
+      branches?: GraphBranch[];
       hasMore: boolean;
       isEmptyRepo: boolean;
     }

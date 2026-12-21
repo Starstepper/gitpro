@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { parseGitLogOutput, parseRefDecorations } from './gitLogParser';
+import { parseGitLogOutput, parseGraphBranches, parseRefDecorations } from './gitLogParser';
+
+it('distinguishes synced, missing and unconfigured upstreams and skips symbolic aliases', () => {
+  expect(parseGraphBranches([
+    'a\trefs/heads/feature/ui\t\trefs/remotes/team/feature/ui\t',
+    'a\trefs/remotes/team/HEAD\trefs/remotes/team/feature/ui\t\t',
+    'a\trefs/remotes/team/feature/ui\t\t\t',
+    'b\trefs/heads/old\t\trefs/remotes/team/old\tgone',
+    'c\trefs/heads/local\t\t\t',
+  ].join('\r\n'))).toEqual([
+    { hash: 'a', name: 'feature/ui', kind: 'branch',
+      upstream: { name: 'team/feature/ui', ahead: 0, behind: 0, gone: false } },
+    { hash: 'a', name: 'team/feature/ui', kind: 'remote' },
+    { hash: 'b', name: 'old', kind: 'branch',
+      upstream: { name: 'team/old', ahead: 0, behind: 0, gone: true } },
+    { hash: 'c', name: 'local', kind: 'branch' },
+  ]);
+});
 
 const F = '\x1f';
 const Z = '\0';

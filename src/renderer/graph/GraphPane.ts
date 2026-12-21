@@ -3,11 +3,13 @@ import type { GraphLayout } from './GraphLayout';
 import { layoutGraph } from './GraphLayout';
 import type { ThemeMode } from '../theme';
 import { createCommitHistory } from './commitHistory';
+import { createBranchBar } from './BranchBar';
 import { createCommitRow } from './CommitRow';
 import { renderGraphSvg } from './renderGraphSvg';
 import { ROW_HEIGHT_PX, visibleRange } from './visibleRange';
 
 const SCROLL_LOAD_THRESHOLD_PX = 200;
+const MIN_COMMIT_WIDTH_PX = 250;
 
 export interface GraphPaneInstance {
   element: HTMLElement;
@@ -94,9 +96,11 @@ export function createGraphPane(): GraphPaneInstance {
   copyToast.setAttribute('role', 'status');
   copyToast.setAttribute('aria-live', 'polite');
   copyToast.hidden = true;
-  root.append(header, body, copyToast);
+  const branchBar = createBranchBar((hash) => void jumpToBranch(hash), cancelJump);
+  root.append(header, branchBar.element, body, copyToast);
 
   let currentRepo: RepoState | null = null;
+  let jumpTarget: string | null = null;
   const history = createCommitHistory((request) => window.electronAPI.git.getLog(request));
   let graphLayout: GraphLayout | null = null;
   let lastRange: ReturnType<typeof visibleRange> | undefined;
@@ -109,6 +113,7 @@ export function createGraphPane(): GraphPaneInstance {
 
   function updateHeader(): void {
     const { commits, hasMore, isLoading } = history;
+    branchBar.setBusy(isLoading, jumpTarget !== null);
     if (!currentRepo) {
       title.textContent = 'Graph';
       subtitle.textContent = '';
@@ -120,6 +125,7 @@ export function createGraphPane(): GraphPaneInstance {
       ? 'detached HEAD'
       : currentRepo.branch ?? 'HEAD';
     title.textContent = `${currentRepo.repoName} (${branchLabel})`;
+    title.title = title.textContent;
     refreshButton.hidden = false;
     refreshButton.disabled = isLoading;
 
@@ -223,9 +229,10 @@ export function createGraphPane(): GraphPaneInstance {
     graphLayout ??= layoutGraph(commits);
     const totalHeight = commits.length * ROW_HEIGHT_PX;
     const { visibleStart, visibleEnd } = range;
-    const { graphCanvas, graphWidth } = renderGraphSvg(graphLayout, range);
+    const { graphCanvas, graphWidth } = renderGraphSvg(graphLayout, range, clientWidth - MIN_COMMIT_WIDTH_PX);
 
     listRows.style.height = `${totalHeight}px`;
+    listRows.style.minWidth = `${graphWidth + MIN_COMMIT_WIDTH_PX}px`;
 
     listRows.replaceChildren(graphCanvas);
 
@@ -236,6 +243,7 @@ export function createGraphPane(): GraphPaneInstance {
         continue;
       }
       const element = createCommitRow(commit, activateCommitRow);
+      element.dataset.row = String(row);
       element.style.top = `${row * ROW_HEIGHT_PX}px`;
       element.style.left = `${graphWidth}px`;
       element.style.width = `calc(100% - ${graphWidth}px)`;
@@ -269,11 +277,60 @@ export function createGraphPane(): GraphPaneInstance {
     listContainer.hidden = history.commits.length === 0;
   }
 
+  function cancelJump(): void {
+    jumpTarget = null;
+    updateHeader();
+  }
+
+  async function jumpToBranch(hash: string): Promise<void> {
+    if (history.isLoading || !currentRepo) {
+      return;
+    }
+    jumpTarget = hash;
+    let start = 0;
+    try {
+      // Older tips may be beyond the loaded pages. Only fetch more history
+      // on request, and let a refresh or repository change cancel navigation.
+      while (jumpTarget === hash) {
+        const commits = history.commits;
+        for (let row = start; row < commits.length; row++) {
+          if (commits[row].hash === hash) {
+            listContainer.scrollTop = Math.max(0, row * ROW_HEIGHT_PX - listContainer.clientHeight / 3);
+            renderGraph();
+            const target = listRows.querySelector<HTMLElement>(`[data-row="${row}"]`);
+            if (target) {
+              target.dataset.jump = '';
+              listContainer.scrollLeft = Math.max(0, target.offsetLeft + MIN_COMMIT_WIDTH_PX - listContainer.clientWidth);
+              target.focus({ preventScroll: true });
+            }
+            return;
+          }
+        }
+        if (!history.hasMore) {
+          showErrorState('Branch tip not found. Refresh the graph and try again.');
+          return;
+        }
+        start = commits.length;
+        await loadPage(false);
+        if (history.commits.length <= start) {
+          return;
+        }
+      }
+    } finally {
+      if (jumpTarget === hash) {
+        cancelJump();
+      }
+    }
+  }
+
   async function loadPage(reset: boolean): Promise<void> {
     if (!currentRepo || isDestroyed) {
       return;
     }
 
+    if (reset) {
+      jumpTarget = null;
+    }
     const target = currentRepo;
     const pending = history.load(target.repoPath, reset);
     updateHeader();
@@ -292,6 +349,9 @@ export function createGraphPane(): GraphPaneInstance {
 
     errorBanner.hidden = true;
 
+    if (reset) {
+      branchBar.update(history.branches, target.branch);
+    }
     if (reset && result.isEmptyRepo) {
       graphLayout = null;
       showEmptyRepoState();
@@ -366,6 +426,9 @@ export function createGraphPane(): GraphPaneInstance {
     },
     setRepo(repo: RepoState | null): void {
       currentRepo = repo;
+      jumpTarget = null;
+      branchBar.update([], null);
+      listContainer.scrollLeft = 0;
       history.clear();
       graphLayout = null;
       copyGeneration += 1;
@@ -395,6 +458,8 @@ export function createGraphPane(): GraphPaneInstance {
     },
     destroy(): void {
       isDestroyed = true;
+      jumpTarget = null;
+      branchBar.destroy();
       history.clear();
       if (renderFrameId !== null) {
         cancelAnimationFrame(renderFrameId);

@@ -1,4 +1,4 @@
-import type { Commit, ElectronAPI } from '../../shared/ipc';
+import type { Commit, ElectronAPI, GraphBranch } from '../../shared/ipc';
 
 const PAGE_SIZE = 500;
 
@@ -11,6 +11,7 @@ function sameDecorations(previous: Commit, next: Commit): boolean {
 
 export function createCommitHistory(getLog: ElectronAPI['git']['getLog']) {
   let commits: Commit[] = [];
+  let branches: GraphBranch[] = [];
   let generation = 0;
   let hasMore = false;
   let loading = false;
@@ -18,6 +19,7 @@ export function createCommitHistory(getLog: ElectronAPI['git']['getLog']) {
   function clear(): void {
     generation += 1;
     commits = [];
+    branches = [];
     hasMore = false;
     loading = false;
   }
@@ -32,6 +34,7 @@ export function createCommitHistory(getLog: ElectronAPI['git']['getLog']) {
     // independently of HEAD. Git may cap a large refresh below the requested size.
     const target = reset ? Math.max(PAGE_SIZE, commits.length) : PAGE_SIZE;
     const rows: Commit[] = [];
+    let tips: GraphBranch[] = [];
     try {
       let more: boolean;
       do {
@@ -46,6 +49,9 @@ export function createCommitHistory(getLog: ElectronAPI['git']['getLog']) {
         if (!result.ok) {
           return result;
         }
+        if (reset && rows.length === 0) {
+          tips = result.branches ?? [];
+        }
         rows.push(...result.commits);
         more = result.hasMore && result.commits.length > 0;
       } while (target > PAGE_SIZE && more && rows.length < target);
@@ -59,6 +65,9 @@ export function createCommitHistory(getLog: ElectronAPI['git']['getLog']) {
         commits = rows;
       }
       hasMore = more;
+      if (reset) {
+        branches = tips;
+      }
       return { ok: true as const, sameRows, unchanged, isEmptyRepo: commits.length === 0 };
     } catch (error) {
       if (id === generation) {
@@ -76,6 +85,7 @@ export function createCommitHistory(getLog: ElectronAPI['git']['getLog']) {
     clear,
     load,
     get commits(): readonly Commit[] { return commits; },
+    get branches(): readonly GraphBranch[] { return branches; },
     get hasMore() { return hasMore; },
     get isLoading() { return loading; },
   };

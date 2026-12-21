@@ -198,6 +198,26 @@ horisontellt igen och ändra fönsterstorleken. Varje avdelare ska behålla
 sin riktning och täcka sin egen panel. Verifierat i Electron med
 simulerade terminaler.
 
+## Gemensam graf för lokala grenar och fjärrgrenar
+
+- [x] Visa historiken för HEAD, alla lokala grenar och alla lokalt kända
+  fjärrgrenar. Markera HEAD och följ första föräldern i blått genom mergar.
+- [x] Visa hur många commits varje lokal gren ligger före och efter sin
+  konfigurerade fjärrgren. Grenlistan navigerar utan att byta gren.
+  Första sidan vid inläsning och uppdatering använder ett extra
+  `git for-each-ref` jämfört med mätningarna i steg 4.
+
+Regressionstest i `GraphLayout.test.ts` täcker en nyare fjärrgren och en
+lokal merge med gemensam förälder längre ned. Om ett spår återanvänds
+för tidigt ser grenarna ut att gå ihop på fel rad. Spåren ska förbli
+separata fram till den gemensamma föräldern.
+
+Verifierat med 78 tester, typkontroll, bygge och `npm run dev` i en
+separat projektkopia med simulerad terminal. I testrepot med 531 commits
+kontrollerades båda teman, navigering till sista raden utan byte av
+gren och automatisk uppdatering från två commits före och två efter
+till synkroniserad när `origin/main` flyttades till samma commit som `main`.
+
 ## När en ändring är klar
 
 - [ ] Kör `npm test` och `npm run lint`. Kör även `npm run build` efter

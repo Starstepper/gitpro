@@ -1,7 +1,33 @@
-import type { Commit, GitRef } from '../shared/ipc';
+import type { Commit, GitRef, GraphBranch } from '../shared/ipc';
 
 const FIELD_SEPARATOR = '\x1f';
 const RECORD_SEPARATOR = '\0';
+
+export function parseGraphBranches(output: string): GraphBranch[] {
+  const branches: GraphBranch[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const [hash, ref, symbolic, upstream, status = ''] = line.split('\t');
+    // A remote's symbolic HEAD points to an existing tip, not a second branch.
+    if (!hash || symbolic || !ref?.match(/^refs\/(heads|remotes)\//)) {
+      continue;
+    }
+    const branch: GraphBranch = {
+      hash,
+      kind: ref.startsWith('refs/heads/') ? 'branch' : 'remote',
+      name: ref.replace(/^refs\/(heads|remotes)\//, ''),
+    };
+    if (upstream?.startsWith('refs/remotes/')) {
+      branch.upstream = {
+        name: upstream.slice('refs/remotes/'.length),
+        ahead: Number(/ahead (\d+)/.exec(status)?.[1] ?? 0),
+        behind: Number(/behind (\d+)/.exec(status)?.[1] ?? 0),
+        gone: status === 'gone',
+      };
+    }
+    branches.push(branch);
+  }
+  return branches;
+}
 
 export function parseRefDecorations(rawDecorations: string): GitRef[] {
   const trimmed = rawDecorations.trim();

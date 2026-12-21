@@ -16,6 +16,39 @@ function commit(hash: string, parents: string[] = []): Commit {
 }
 
 describe('layoutGraph', () => {
+  it('reserves the active first-parent line even when a remote reaches the base first', () => {
+    const head = commit('local', ['main', 'topic']);
+    head.refs.push({ name: 'main', kind: 'branch', isHeadTarget: true });
+    const layout = layoutGraph([
+      commit('remote', ['base']), head, commit('topic', ['base']),
+      commit('main', ['base']), commit('base'), commit('unrelated'),
+    ]);
+    expect(layout.hasHead).toBe(true);
+    expect(layout.nodes.map(n => n.lane)).toEqual([1, 0, 2, 0, 0, 1]);
+    expect(layout.edges[0]).toMatchObject({ viaLane: 1, toLane: 0, toRow: 4 });
+    expect(layout.edges.filter(e => e.colorIndex === 0).map(e => [e.fromRow, e.toRow]))
+      .toEqual([[1, 3], [3, 4]]);
+  });
+
+  it('continues independent lines to parents beyond the page boundary', () => {
+    const head = commit('local', ['older']);
+    head.refs.push({ name: 'main', kind: 'branch', isHeadTarget: true });
+    const layout = layoutGraph([commit('remote', ['old-topic']), head, commit('other')]);
+    expect(layout.nodes.map(n => n.lane)).toEqual([1, 0, 2]);
+    expect(layout.edges).toMatchObject([
+      { fromLane: 1, toLane: 1, toRow: 3 },
+      { fromLane: 0, toLane: 0, toRow: 3 },
+    ]);
+  });
+
+  it('draws a remote ahead of detached HEAD joining the highlighted line', () => {
+    const head = commit('head', ['base']);
+    head.refs.push({ name: 'HEAD', kind: 'head', isHeadTarget: true });
+    const layout = layoutGraph([commit('remote', ['head']), head, commit('base')]);
+    expect(layout.nodes.map(n => n.lane)).toEqual([1, 0, 0]);
+    expect(layout.edges[0]).toMatchObject({ fromLane: 1, toLane: 0, colorIndex: 1 });
+  });
+
   it('lays out linear history in lane zero', () => {
     const layout = layoutGraph([
       commit('c', ['b']),

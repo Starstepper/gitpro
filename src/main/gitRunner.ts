@@ -9,7 +9,7 @@ import type {
   GitRemoteBranchesResult,
   RepoState,
 } from '../shared/ipc';
-import { parseGitLogOutput } from './gitLogParser';
+import { parseGitLogOutput, parseGraphBranches } from './gitLogParser';
 
 const GIT_LOG_FORMAT = '%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s';
 const DEFAULT_LOG_LIMIT = 500;
@@ -37,6 +37,8 @@ function runGit(
         cwd,
         encoding: 'utf8',
         maxBuffer: GIT_LOG_MAX_BUFFER,
+        // Keep upstream:track machine-readable even on localized installations.
+        env: args[0] === 'for-each-ref' ? { ...process.env, LC_ALL: 'C' } : process.env,
         windowsHide: true,
       },
       (error, stdout, stderr) => {
@@ -173,13 +175,22 @@ export async function readGitLog(
   const logResult = await runGit(
     [
       'log',
+      '--ignore-missing',
       'HEAD',
-      '--topo-order',
+      '--branches',
+      '--remotes',
+      '--date-order',
       '--decorate=full',
+      '--decorate-refs=HEAD',
+      '--decorate-refs=refs/heads',
+      '--decorate-refs=refs/remotes',
+      '--decorate-refs-exclude=refs/remotes/*/HEAD',
+      '--decorate-refs=refs/tags',
       `--max-count=${safeLimit + 1}`,
       `--skip=${safeSkip}`,
       '-z',
       `--format=${GIT_LOG_FORMAT}`,
+      '--',
     ],
     normalizedRepo,
     false,
@@ -201,16 +212,6 @@ export async function readGitLog(
       };
     }
 
-    const headVerify = await runGit(['rev-parse', '--verify', 'HEAD'], normalizedRepo);
-    if (!headVerify.ok) {
-      return {
-        ok: true,
-        commits: [],
-        hasMore: false,
-        isEmptyRepo: true,
-      };
-    }
-
     return {
       ok: false,
       error: logResult.stderr || 'Failed to read git commit history.',
@@ -220,12 +221,21 @@ export async function readGitLog(
   const parsed = parseGitLogOutput(logResult.stdout);
   const hasMore = parsed.length > safeLimit;
   const commits = hasMore ? parsed.slice(0, safeLimit) : parsed;
+  // Read all tips in one local query on the first page of each refresh.
+  const tips = safeSkip === 0 && commits.length > 0
+    ? await runGit([
+        'for-each-ref',
+        '--format=%(objectname)%09%(refname)%09%(symref)%09%(upstream)%09%(upstream:track,nobracket)',
+        'refs/heads', 'refs/remotes',
+      ], normalizedRepo, false)
+    : undefined;
 
   return {
     ok: true,
     commits,
+    branches: tips?.ok ? parseGraphBranches(tips.stdout) : undefined,
     hasMore,
-    isEmptyRepo: false,
+    isEmptyRepo: safeSkip === 0 && commits.length === 0,
   };
 }
 

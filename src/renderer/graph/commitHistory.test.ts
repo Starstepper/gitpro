@@ -11,13 +11,31 @@ function commit(hash: string, parents: string[] = []): Commit {
   };
 }
 
-function page(commits: Commit[], hasMore = false): GitLogResult {
+function page(commits: Commit[], hasMore = false): Extract<GitLogResult, { ok: true }> {
   return { ok: true, commits, hasMore, isEmptyRepo: commits.length === 0 };
 }
 
 type GetLog = ElectronAPI['git']['getLog'];
 
 describe('commit history', () => {
+  it('retains older branch tips during paging and refreshes them even when rows stay the same', async () => {
+    const tip = { name: 'team/topic', hash: 'old', kind: 'remote' as const };
+    const first = commit('new');
+    const second = commit('older');
+    const getLog = vi.fn<GetLog>()
+      .mockResolvedValueOnce({ ...page([first], true), branches: [tip] })
+      .mockResolvedValueOnce(page([second], true))
+      .mockResolvedValueOnce({ ...page([first, second], true), branches: [{ ...tip, hash: 'moved' }] });
+    const history = createCommitHistory(getLog);
+    await history.load('A', true);
+    await history.load('A', false);
+    expect(history.branches).toEqual([tip]);
+    expect(await history.load('A', true)).toMatchObject({ unchanged: true });
+    expect(history.branches[0].hash).toBe('moved');
+    history.clear();
+    expect(history.branches).toEqual([]);
+  });
+
   it('keeps loaded rows on refresh and detects moved tags and branches beyond page one', async () => {
     const first = Array.from({ length: 500 }, (_, i) => commit(String(i)));
     const all = [...first, commit('500')];

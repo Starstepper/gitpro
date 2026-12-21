@@ -1,4 +1,8 @@
 .graph-pane {
+  --graph-current: #56b9ff;
+  --graph-remote: #cfb6ff;
+  --graph-remote-bg: #302640;
+  --graph-remote-border: #604780;
   width: 100%;
   height: 100%;
   position: relative;
@@ -7,6 +11,62 @@
   flex-direction: column;
   background-color: var(--color-surface);
   overflow: hidden;
+}
+
+:root[data-theme='light'] .graph-pane {
+  --graph-current: #0069d1;
+  --graph-remote: #6730a1;
+  --graph-remote-bg: #f4edff;
+  --graph-remote-border: #c9afe8;
+}
+
+.graph-branches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  gap: 5px 12px;
+  border-bottom: 1px solid var(--color-border-strong);
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.graph-branches__picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--color-border-strong);
+}
+
+.graph-branches__picker:hover,
+.graph-branches__picker:focus-within {
+  border-color: var(--color-accent);
+  background-color: var(--color-surface-hover);
+}
+
+.graph-branches__picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.graph-branches__local { color: var(--color-success-text); }
+.graph-branches__remote { color: var(--graph-remote); }
+
+.graph-branches__status {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--graph-current);
+  font-variant-numeric: tabular-nums;
 }
 
 .graph-pane__header {
@@ -109,7 +169,7 @@
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
-  overflow-x: hidden;
+  overflow-x: auto;
 }
 
 .commit-list__rows {
@@ -124,13 +184,13 @@
   left: 0;
   z-index: 2;
   pointer-events: none;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .commit-row {
   position: absolute;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(90px, 150px) 130px 68px;
+  display: flex;
+  container: commit / inline-size;
   align-items: center;
   gap: 12px;
   padding: 6px 12px;
@@ -142,7 +202,8 @@
   cursor: pointer;
 }
 
-.commit-row:focus-visible {
+.commit-row:focus-visible,
+.commit-row[data-jump]:focus {
   z-index: 3;
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
@@ -150,11 +211,12 @@
 
 .commit-row--head {
   background-color: var(--color-head-background);
-  box-shadow: inset 3px 0 var(--color-accent-soft);
+  box-shadow: inset 3px 0 var(--graph-current);
 }
 
 .commit-row__subject-wrap {
   display: flex;
+  flex: 1 1 0;
   align-items: center;
   gap: 7px;
   min-width: 0;
@@ -178,12 +240,16 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 4px;
-  max-width: 45%;
+  max-width: 70%;
   overflow: hidden;
 }
 
 .commit-row__ref {
-  max-width: 110px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 175px;
   padding: 1px 5px;
   border: 1px solid var(--color-border-strong);
   border-radius: 4px;
@@ -195,6 +261,27 @@
   text-overflow: ellipsis;
 }
 
+.commit-row__ref svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  fill: none;
+}
+
+.commit-row__ref span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.commit-row__more-refs {
+  flex: none;
+  font-size: 0.6875rem;
+  color: var(--color-text-secondary);
+}
+
 .commit-row__ref--branch {
   color: var(--color-success-text);
   border-color: var(--color-success-border);
@@ -202,9 +289,9 @@
 }
 
 .commit-row__ref--remote {
-  color: var(--color-remote-text);
-  border-color: var(--color-remote-border);
-  background-color: var(--color-remote-background);
+  color: var(--graph-remote);
+  border-color: var(--graph-remote-border);
+  background-color: var(--graph-remote-bg);
 }
 
 .commit-row__ref--tag {
@@ -214,12 +301,14 @@
 }
 
 .commit-row__ref--head {
+  font-weight: 600;
   color: var(--color-contrast);
   border-color: var(--color-accent-strong);
   background-color: var(--color-accent-hover);
 }
 
 .commit-row__author {
+  flex: 0 0 17%;
   color: var(--color-text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -234,19 +323,20 @@
 }
 
 .commit-row__hash {
+  flex: none;
   color: var(--color-accent-soft);
   font-family: 'Cascadia Mono', 'Consolas', monospace;
   font-size: 0.75rem;
   text-align: right;
 }
 
-@container (max-width: 560px) {
-  .commit-row {
-    grid-template-columns: minmax(0, 1fr) 68px;
-    gap: 8px;
+@container commit (max-width: 690px) {
+  .commit-row__author {
+    display: none;
   }
+}
 
-  .commit-row__author,
+@container commit (max-width: 540px) {
   .commit-row__date {
     display: none;
   }

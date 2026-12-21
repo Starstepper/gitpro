@@ -13,6 +13,22 @@ On startup, Git Pro opens the first available repository while the rest
 of the recent list loads. Refreshing the same history preserves your
 scroll position, including when a branch or tag moves between commits.
 
+## Branch graph
+
+The graph shows all local and remote-tracking branches together, including
+branches from different remotes. The thick blue line follows the first
+parent of each commit from HEAD. A ring marks HEAD itself. Local branches
+have a branch icon and remote branches have a purple cloud. Hover over the
+labels to see every name on the same commit.
+
+Click the **local / remote** counts to jump to a branch tip without changing
+your checkout. The menu includes tips outside the first 500 commits. For
+branches tracking a remote, ↑ counts commits ahead and ↓ counts commits
+behind that upstream. The current branch's comparison stays above the graph.
+
+The graph reads local Git data. Run `git fetch --all` in the terminal to
+update remote-tracking branches from your configured remotes.
+
 ## Command suggestions
 
 Suggestions insert text into the active terminal and return focus to it.
