@@ -185,6 +185,19 @@ men storleken varierar med förhållandena på datorn.
 - [x] **Kontroller.** 72 tester i 16 filer, `npm run lint` och
   `npm run build` gick igenom. README beskriver start och rullposition.
 
+## Regressionskontroll för nästlade terminaldelningar
+
+Välj **Split Horizontally**, aktivera den övre terminalen och välj
+**Split Vertically**. Tidigare fick den inre avdelaren den yttre
+delningens stil och syntes bara som ett vågrätt grepp högst upp.
+Reglerna i `layout.css` gäller nu bara delningens direkta barn.
+
+Kontrollera att den inre avdelaren täcker hela höjden och har ett
+centrerat lodrätt grepp. Dra den i sidled, dela en av de övre panelerna
+horisontellt igen och ändra fönsterstorleken. Varje avdelare ska behålla
+sin riktning och täcka sin egen panel. Verifierat i Electron med
+simulerade terminaler.
+
 ## När en ändring är klar
 
 - [ ] Kör `npm test` och `npm run lint`. Kör även `npm run build` efter
