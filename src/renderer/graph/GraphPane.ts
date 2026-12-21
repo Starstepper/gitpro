@@ -99,6 +99,9 @@ export function createGraphPane(): GraphPaneInstance {
   let currentRepo: RepoState | null = null;
   const history = createCommitHistory((request) => window.electronAPI.git.getLog(request));
   let graphLayout: GraphLayout | null = null;
+  let lastRange: ReturnType<typeof visibleRange> | undefined;
+  let lastWidth = 0;
+  let lastHeight = 0;
   let copyGeneration = 0;
   let copyToastTimerId: number | null = null;
   let renderFrameId: number | null = null;
@@ -196,23 +199,35 @@ export function createGraphPane(): GraphPaneInstance {
   }
 
   function renderGraph(): void {
-    listRows.replaceChildren();
     const { commits } = history;
 
     if (commits.length === 0) {
+      listRows.replaceChildren();
       listRows.style.height = '0px';
       return;
     }
 
+    const { clientWidth, clientHeight, scrollTop } = listContainer;
+    const range = visibleRange(commits.length, scrollTop, clientHeight);
+    // Appends and replacements invalidate graphLayout, even for the same range.
+    if (
+      graphLayout && lastRange &&
+      clientWidth === lastWidth && clientHeight === lastHeight &&
+      range.visibleStart === lastRange.visibleStart && range.visibleEnd === lastRange.visibleEnd
+    ) {
+      return;
+    }
+    lastRange = range;
+    lastWidth = clientWidth;
+    lastHeight = clientHeight;
     graphLayout ??= layoutGraph(commits);
     const totalHeight = commits.length * ROW_HEIGHT_PX;
-    const range = visibleRange(commits.length, listContainer.scrollTop, listContainer.clientHeight);
     const { visibleStart, visibleEnd } = range;
     const { graphCanvas, graphWidth } = renderGraphSvg(graphLayout, range);
 
     listRows.style.height = `${totalHeight}px`;
 
-    listRows.prepend(graphCanvas);
+    listRows.replaceChildren(graphCanvas);
 
     const fragment = document.createDocumentFragment();
     for (let row = visibleStart; row < visibleEnd; row += 1) {
@@ -284,12 +299,13 @@ export function createGraphPane(): GraphPaneInstance {
       return;
     }
 
-    if (reset) {
-      listRows.replaceChildren();
+    if (reset && !result.sameRows) {
       listContainer.scrollTop = 0;
     }
 
-    graphLayout = null;
+    if (!result.unchanged) {
+      graphLayout = null;
+    }
 
     emptyState.hidden = true;
     listContainer.hidden = false;

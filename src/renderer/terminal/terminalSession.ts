@@ -54,7 +54,9 @@ export function createTerminalSession(terminal: Terminal, options: TerminalPaneO
       currentCwd = cwd;
     },
     async start(cols: number, rows: number) {
-      lastReportedCwd = null;
+      // The selected directory is already displayed. Only sync the first
+      // prompt if Git Bash actually started somewhere else.
+      lastReportedCwd = currentCwd ?? null;
       const result = await window.electronAPI.terminal.start({
         sessionId, cols, rows, cwd: currentCwd,
       });

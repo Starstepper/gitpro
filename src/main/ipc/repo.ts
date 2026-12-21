@@ -6,6 +6,7 @@ import type { createRepositorySession } from '../repositorySession';
 export function registerRepoIpc(
   repositorySession: ReturnType<typeof createRepositorySession>,
   getWindow: () => BrowserWindow | null,
+  restored: Promise<void>,
 ): void {
   ipcMain.handle(IPC_CHANNELS.REPO_PICK, () =>
     repositorySession.pick(async () => {
@@ -30,7 +31,11 @@ export function registerRepoIpc(
     (_event, repoPath: unknown) => repositorySession.openRecent(repoPath),
   );
 
-  ipcMain.handle(IPC_CHANNELS.REPO_GET_STATE, () => repositorySession.getState());
+  ipcMain.handle(IPC_CHANNELS.REPO_GET_STATE, async () => {
+    // The renderer starts in parallel with Git. Wait only for the first valid path.
+    await restored;
+    return repositorySession.getState();
+  });
 
   ipcMain.handle(
     IPC_CHANNELS.REPO_SET_TERMINAL_CWD,

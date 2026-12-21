@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Commit, ElectronAPI, GitLogResult } from '../../shared/ipc';
 import { createCommitHistory } from './commitHistory';
 import { layoutGraph } from './GraphLayout';
-import { visibleRange } from './visibleRange';
+import { visibleEdges, visibleRange } from './visibleRange';
 
 function commit(hash: string, parents: string[] = []): Commit {
   return {
@@ -18,6 +18,32 @@ function page(commits: Commit[], hasMore = false): GitLogResult {
 type GetLog = ElectronAPI['git']['getLog'];
 
 describe('commit history', () => {
+  it('keeps loaded rows on refresh and detects moved tags and branches beyond page one', async () => {
+    const first = Array.from({ length: 500 }, (_, i) => commit(String(i)));
+    const all = [...first, commit('500')];
+    const tagged = { ...commit('500'), refs: [{ kind: 'tag' as const, name: 'v1' }] };
+    const branched = { ...commit('500'), refs: [{ kind: 'branch' as const, name: 'topic' }] };
+    const getLog = vi.fn<GetLog>()
+      .mockResolvedValueOnce(page(first, true))
+      .mockResolvedValueOnce(page([commit('500')]))
+      .mockResolvedValueOnce(page(all))
+      .mockResolvedValueOnce(page([...first, tagged]))
+      .mockResolvedValueOnce(page([...first, branched]))
+      .mockResolvedValueOnce(page([commit('new')]));
+    const history = createCommitHistory(getLog);
+    await history.load('A', true);
+    await history.load('A', false);
+    const previous = history.commits;
+    expect(await history.load('A', true)).toMatchObject({ sameRows: true, unchanged: true });
+    expect(history.commits).toBe(previous);
+    expect(getLog).toHaveBeenLastCalledWith({ repoPath: 'A', skip: 0, limit: 501 });
+    for (const updated of [tagged, branched]) {
+      expect(await history.load('A', true)).toMatchObject({ sameRows: true, unchanged: false });
+      expect(history.commits[500]).toEqual(updated);
+    }
+    expect(await history.load('A', true)).toMatchObject({ sameRows: false, unchanged: false });
+  });
+
   it('connects both merge parents across the 500/501 boundary without duplicate requests', async () => {
     const first = Array.from({ length: 499 }, (_, i) => commit(String(i), [String(i + 1)]));
     first.push(commit('499', ['500', '501']));
@@ -55,6 +81,22 @@ describe('commit history', () => {
     expect(history.hasMore).toBe(false);
   });
 
+  it('keeps the previous history if a later part of a capped refresh fails', async () => {
+    const first = Array.from({ length: 500 }, (_, i) => commit(String(i)));
+    const getLog = vi.fn<GetLog>()
+      .mockResolvedValueOnce(page(first, true))
+      .mockResolvedValueOnce(page([commit('500')]))
+      .mockResolvedValueOnce(page([commit('new'), ...first.slice(1)], true))
+      .mockResolvedValueOnce({ ok: false, error: 'failed' });
+    const history = createCommitHistory(getLog);
+    await history.load('A', true);
+    await history.load('A', false);
+    expect(await history.load('A', true)).toEqual({ ok: false, error: 'failed' });
+    expect(getLog).toHaveBeenLastCalledWith({ repoPath: 'A', skip: 500, limit: 1 });
+    expect(history.commits).toEqual([...first, commit('500')]);
+    expect(history.isLoading).toBe(false);
+  });
+
   it.each([page([commit('old')]), { ok: false, error: 'late' } as const])(
     'ignores a late result after replacement (%#)', async (result) => {
       let resolve!: (value: GitLogResult) => void;
@@ -84,4 +126,18 @@ it('bounds overscan by loaded rows and includes a partially visible row', () => 
   expect(visibleRange(501, 490 * 32 + 1, 64)).toEqual({
     visibleStart: 482, visibleEnd: 501, visibleTop: 482 * 32, visibleHeight: 19 * 32,
   });
+});
+
+it('matches a full edge scan including connections spanning the viewport', () => {
+  const commits = Array.from({ length: 600 }, (_, i) =>
+    commit(String(i), i === 599 ? [] : [String(i + 1)]));
+  commits[2].parents.push('598', '502');
+  commits[34].parents.push('400');
+  const { edges } = layoutGraph(commits);
+  for (let start = 0; start < commits.length; start += 11) {
+    const end = Math.min(start + 36, commits.length);
+    expect([...visibleEdges(edges, start, end)]).toEqual(
+      edges.filter(edge => edge.fromRow < end && edge.toRow >= start),
+    );
+  }
 });

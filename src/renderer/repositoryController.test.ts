@@ -46,15 +46,42 @@ afterEach(() => {
 });
 
 describe('repository controller', () => {
+  it('shows the initial repository while recent repositories are loading', async () => {
+    const { api, controller, graph, commands } = setup();
+    const recent = deferred<RepoRecentResult>();
+    api.getRecent.mockReturnValueOnce(recent.promise);
+    await controller.initialize();
+    expect(graph.setRepo).toHaveBeenCalledWith(repo('A'));
+    expect(commands.setRecentRepos).not.toHaveBeenCalled();
+    recent.resolve({ ok: true, repositories: [repo('A'), repo('B')] });
+    await vi.waitFor(() => expect(commands.setRecentRepos).toHaveBeenCalledWith([repo('A'), repo('B')]));
+  });
+
+  it('shares one status and graph refresh for Enter, focus and a watcher signal', async () => {
+    vi.useFakeTimers();
+    const { api, controller, enter, focus, changed, graph } = setup();
+    await controller.openRecent('A');
+    enter();
+    focus();
+    vi.advanceTimersByTime(200);
+    changed();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(api.getState).toHaveBeenCalledOnce();
+    expect(graph.refresh).toHaveBeenCalledOnce();
+  });
+
   it('clears graph and commands when leaving A during a status read', async () => {
     const { api, controller, graph, commands, changed } = setup();
     await controller.initialize();
     const a = deferred<RepoGetStateResult>();
     api.getState.mockReturnValueOnce(a.promise);
-    const read = changed();
+    vi.useFakeTimers();
+    changed();
+    vi.advanceTimersByTime(75);
+    expect(api.getState).toHaveBeenCalled();
     await controller.syncTerminal('outside');
     a.resolve({ ok: true, repo: repo('A') });
-    await read;
+    await vi.advanceTimersByTimeAsync(0);
     expect(graph.setRepo).toHaveBeenLastCalledWith(null);
     expect(commands.setRepo).toHaveBeenLastCalledWith(null);
     expect(graph.refresh).not.toHaveBeenCalled();
@@ -84,11 +111,14 @@ describe('repository controller', () => {
     api.getRecent.mockReturnValueOnce(recent.promise);
     await controller.openRecent('A');
     api.getState.mockReturnValueOnce(a.promise);
-    const read = changed();
+    vi.useFakeTimers();
+    changed();
+    vi.advanceTimersByTime(75);
+    expect(api.getState).toHaveBeenCalled();
     await controller.openRecent('B');
     a.resolve({ ok: false, error: 'status A' });
     recent.resolve({ ok: false, error: 'list A' });
-    await read;
+    await vi.advanceTimersByTimeAsync(0);
     expect(commands.setRepoError).not.toHaveBeenCalled();
     expect(commands.setRepo).toHaveBeenLastCalledWith(repo('B'));
     expect(terminal.setWorkingDirectory).toHaveBeenLastCalledWith('B');
@@ -127,10 +157,13 @@ describe('repository controller', () => {
     await controller.openRecent('A');
     let reject!: (error: Error) => void;
     api.getState.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
-    const read = changed();
+    vi.useFakeTimers();
+    changed();
+    vi.advanceTimersByTime(75);
+    expect(api.getState).toHaveBeenCalled();
     await controller.openRecent('B');
     reject(new Error('IPC error in A'));
-    await read;
+    await vi.advanceTimersByTimeAsync(0);
     expect(commands.setRepoError).not.toHaveBeenCalled();
   });
 
@@ -142,6 +175,7 @@ describe('repository controller', () => {
     const next = { ...repo('A'), branch: 'feature' };
     api.getState.mockReturnValueOnce(read.promise).mockResolvedValueOnce({ ok: true, repo: next });
     focus();
+    vi.advanceTimersByTime(250);
     changed();
     changed();
     expect(api.getState).toHaveBeenCalledOnce();

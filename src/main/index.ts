@@ -9,7 +9,7 @@ import { registerTerminalIpc } from './ipc/terminal';
 import { PtyManager } from './ptyManager';
 import {
   getRecentRepositoryPaths,
-  getRecentRepositoryStates,
+  restoreFirstRecentRepository,
   loadRecentRepositoryPaths,
   rememberRepository,
 } from './recentRepositoryStore';
@@ -69,16 +69,14 @@ function createMainWindow(): void {
 app.whenReady().then(() => {
   configureApplicationMenu(getWindow);
   loadRecentRepositoryPaths();
-  void repositorySession.restore(getRecentRepositoryStates)
+  const restored = repositorySession.restore(restoreFirstRecentRepository)
     .catch((error: unknown) => {
       console.error('Failed to restore recent repository history:', error);
-    })
-    .then(() => {
-      registerTerminalIpc(ptyManager, () => repositorySession.selectedPath, getWindow);
-      registerRepoIpc(repositorySession, getWindow);
-      registerGitIpc();
-      createMainWindow();
     });
+  registerTerminalIpc(ptyManager, () => repositorySession.selectedPath, getWindow);
+  registerRepoIpc(repositorySession, getWindow, restored);
+  registerGitIpc();
+  createMainWindow();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

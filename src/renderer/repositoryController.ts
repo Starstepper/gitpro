@@ -21,7 +21,7 @@ export function createRepositoryController(options: ControllerOptions) {
   let generation = 0;
   let busy = false;
   let refreshPending = false;
-  let enterTimer: ReturnType<typeof setTimeout> | undefined;
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
   function reportError(message: string): void {
     if (workspaceVisible) {
@@ -114,10 +114,7 @@ export function createRepositoryController(options: ControllerOptions) {
   async function initialize(): Promise<void> {
     const id = ++generation;
     busy = true;
-    const error = await loadRecent(id);
-    if (id !== generation) {
-      return;
-    }
+    const recent = loadRecent(id);
     const result = await api.getState().catch(ipcError);
     if (id !== generation) {
       return;
@@ -125,7 +122,10 @@ export function createRepositoryController(options: ControllerOptions) {
     if (result.ok && result.repo) {
       activate(result.repo);
     } else {
-      options.showWelcome(result.ok ? error : result.error);
+      const error = result.ok ? await recent : result.error;
+      if (id === generation) {
+        options.showWelcome(error);
+      }
     }
     finish(id);
   }
@@ -135,7 +135,8 @@ export function createRepositoryController(options: ControllerOptions) {
     read: () => Promise<RepoGetStateResult | RepoPickResult>,
   ): Promise<void> {
     const id = ++generation;
-    clearTimeout(enterTimer);
+    clearTimeout(refreshTimer);
+    refreshTimer = undefined;
     busy = true;
     refreshPending = false;
     try {
@@ -178,16 +179,30 @@ export function createRepositoryController(options: ControllerOptions) {
     return select('terminal', () => api.setTerminalCwd(cwd));
   }
 
-  const unsubscribeChange = api.onChanged(refresh);
-  const unsubscribeEnter = terminal.onCommandEntered(() => {
-    if (current) {
-      clearTimeout(enterTimer);
-      enterTimer = setTimeout(refresh, 300);
+  function scheduleRefresh(delay: number, restart = false): void {
+    if (!current || (refreshTimer !== undefined && !restart)) {
+      return;
+    }
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = undefined;
+      void refresh();
+    }, delay);
+  }
+
+  // The watcher already waits 200 ms. Share the remaining delay with focus
+  // and Enter, but never drop a change that arrives during a status read.
+  const unsubscribeChange = api.onChanged(() => {
+    if (busy) {
+      refreshPending = true;
+    } else {
+      scheduleRefresh(75);
     }
   });
+  const unsubscribeEnter = terminal.onCommandEntered(() => scheduleRefresh(300, true));
   const onFocus = (): void => {
-    if (current && !busy) {
-      void refresh();
+    if (!busy) {
+      scheduleRefresh(250);
     }
   };
   focusTarget.addEventListener('focus', onFocus);
@@ -199,7 +214,7 @@ export function createRepositoryController(options: ControllerOptions) {
     syncTerminal,
     destroy(): void {
       ++generation;
-      clearTimeout(enterTimer);
+      clearTimeout(refreshTimer);
       unsubscribeChange();
       unsubscribeEnter();
       focusTarget.removeEventListener('focus', onFocus);

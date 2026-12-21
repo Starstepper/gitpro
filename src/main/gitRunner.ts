@@ -1,4 +1,5 @@
 import { execFile } from 'child_process';
+import { stat } from 'fs/promises';
 import path from 'path';
 import type {
   GitCommitDetailsResult,
@@ -12,7 +13,8 @@ import { parseGitLogOutput } from './gitLogParser';
 
 const GIT_LOG_FORMAT = '%H%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s';
 const DEFAULT_LOG_LIMIT = 500;
-const MAX_LOG_LIMIT = 1000;
+// A refresh can cover the already loaded history in one bounded request.
+const MAX_LOG_LIMIT = 10_000;
 const GIT_LOG_MAX_BUFFER = 16 * 1024 * 1024;
 
 interface ExecGitResult {
@@ -63,7 +65,7 @@ function runGit(
 
 export type InspectRepoResult =
   | { ok: true; repo: RepoState }
-  | { ok: false; error: string; reason: 'not-repository' | 'git-not-found' };
+  | { ok: false; error: string; reason: 'not-repository' | 'git-not-found' | 'missing-directory' };
 
 export async function inspectGitRepository(folderPath: string): Promise<InspectRepoResult> {
   const normalizedFolder = path.normalize(folderPath);
@@ -71,6 +73,15 @@ export async function inspectGitRepository(folderPath: string): Promise<InspectR
 
   if (!topLevel.ok) {
     if (topLevel.code === 'ENOENT') {
+      // execFile reports ENOENT both for a missing executable and a missing cwd.
+      const directory = await stat(normalizedFolder).catch(() => null);
+      if (!directory?.isDirectory()) {
+        return {
+          ok: false,
+          error: `Repository directory not found: "${normalizedFolder}".`,
+          reason: 'missing-directory',
+        };
+      }
       return {
         ok: false,
         error: 'Git CLI ("git") was not found in PATH. Install Git for Windows and try again.',

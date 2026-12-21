@@ -1,5 +1,5 @@
 import type { GraphLayout } from './GraphLayout';
-import { ROW_HEIGHT_PX, type visibleRange } from './visibleRange';
+import { ROW_HEIGHT_PX, visibleEdges, type visibleRange } from './visibleRange';
 
 const LANE_WIDTH_PX = 18;
 const GRAPH_X_OFFSET_PX = 10;
@@ -20,10 +20,7 @@ export function renderGraphSvg(layout: GraphLayout, range: ReturnType<typeof vis
   );
   graphCanvas.style.top = `${visibleTop}px`;
 
-  for (const edge of layout.edges) {
-    if (edge.toRow < visibleStart || edge.fromRow >= visibleEnd) {
-      continue;
-    }
+  for (const edge of visibleEdges(layout.edges, visibleStart, visibleEnd)) {
     const fromX = GRAPH_X_OFFSET_PX + edge.fromLane * LANE_WIDTH_PX;
     const toX = GRAPH_X_OFFSET_PX + edge.toLane * LANE_WIDTH_PX;
     const fromY = edge.fromRow * ROW_HEIGHT_PX + ROW_HEIGHT_PX / 2;

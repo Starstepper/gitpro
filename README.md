@@ -9,6 +9,10 @@ branches such as `feature/ui` from remote-tracking branches such as
 middle-click paste. **Help → About** shows the app version, build date, and
 build target.
 
+On startup, Git Pro opens the first available repository while the rest
+of the recent list loads. Refreshing the same history preserves your
+scroll position, including when a branch or tag moves between commits.
+
 ## Command suggestions
 
 Suggestions insert text into the active terminal and return focus to it.

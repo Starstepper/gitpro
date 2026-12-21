@@ -9,6 +9,7 @@ import {
 } from './recentRepositories';
 
 let recentRepoPaths: string[] = [];
+let scan: { paths: string[]; result: Promise<RepoRecentResult> } | undefined;
 
 function getRecentRepositoriesFilePath(): string {
   return path.join(app.getPath('userData'), 'recent-repositories.json');
@@ -36,7 +37,11 @@ export function loadRecentRepositoryPaths(): void {
 }
 
 export function rememberRepository(repoPath: string): void {
-  recentRepoPaths = addRecentRepository(recentRepoPaths, repoPath);
+  const next = addRecentRepository(recentRepoPaths, repoPath);
+  if (next.length === recentRepoPaths.length && next.every((path, i) => path === recentRepoPaths[i])) {
+    return;
+  }
+  recentRepoPaths = next;
   try {
     const filePath = getRecentRepositoriesFilePath();
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -46,11 +51,13 @@ export function rememberRepository(repoPath: string): void {
   }
 }
 
-export async function getRecentRepositoryStates(): Promise<RepoRecentResult> {
+async function inspectRecent(
+  snapshot: string[],
+  onFirst?: (repo: RepoState) => void,
+): Promise<RepoRecentResult> {
   const repositories: RepoState[] = [];
   const validPaths: string[] = [];
 
-  const snapshot = recentRepoPaths;
   for (const repoPath of snapshot) {
     const inspection = await inspectGitRepository(repoPath);
     if (!inspection.ok) {
@@ -61,10 +68,16 @@ export async function getRecentRepositoryStates(): Promise<RepoRecentResult> {
     }
     repositories.push(inspection.repo);
     validPaths.push(inspection.repo.repoPath);
+    if (repositories.length === 1) {
+      onFirst?.(inspection.repo);
+    }
   }
 
   if (recentRepoPaths === snapshot && validPaths.length !== snapshot.length) {
     recentRepoPaths = validPaths;
+    if (scan?.paths === snapshot) {
+      scan.paths = validPaths;
+    }
     try {
       const filePath = getRecentRepositoriesFilePath();
       fs.writeFileSync(filePath, JSON.stringify(recentRepoPaths, null, 2), 'utf8');
@@ -76,6 +89,30 @@ export async function getRecentRepositoryStates(): Promise<RepoRecentResult> {
   return { ok: true, repositories };
 }
 
+// Restore selection after the first valid repository. The menu consumes the
+// full scan even if it finishes before the renderer connects.
+export function restoreFirstRecentRepository(): Promise<RepoRecentResult> {
+  return new Promise((resolve, reject) => {
+    const paths = recentRepoPaths;
+    const result = inspectRecent(paths, (repo) => resolve({ ok: true, repositories: [repo] }));
+    scan = { paths, result };
+    result.then(resolve, reject);
+  });
+}
+
+export async function getRecentRepositoryStates(): Promise<RepoRecentResult> {
+  if (!scan || scan.paths !== recentRepoPaths) {
+    scan = { paths: recentRepoPaths, result: inspectRecent(recentRepoPaths) };
+  }
+  const active = scan;
+  try {
+    return await active.result;
+  } finally {
+    if (scan === active) {
+      scan = undefined;
+    }
+  }
+}
 
 export function getRecentRepositoryPaths(): readonly string[] {
   return recentRepoPaths;

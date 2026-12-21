@@ -13,8 +13,7 @@ utgår från koden vid `300b6c2`, inklusive stöd för delade terminaler.
 
 - [x] Kör `npm test` och `npm run lint`. Alla 25 tester i 8 filer gick igenom.
   Båda TypeScript-kontrollerna gick igenom. Lint-skriptet kontrollerar typer.
-- [ ] Dokumentera nuläget i Windows enligt mätplanen nedan. Starttid och
-  bildtider har ännu inte mätts.
+- [x] Starttid och bildtider i Windows mättes mot `94b26ea` i steg 4.
 
 Behåll Electron, strikt TypeScript, Git CLI, xterm.js, node-pty, SVG och Vitest.
 Behåll isoleringen via preload och kanalnamnen i `src/shared/ipc.ts`. Grafen
@@ -107,33 +106,84 @@ plats. Projektet använder fortsatt Windows vanliga ConPTY. En eventuell
 
 ## 4. Mät och förbättra prestandan
 
-Använd samma Windows-dator, byggläge, fönsterstorlek och testhistorik före
-och efter ändringen. Kör varje scenario fem gånger. Anteckna medianen och
-spara avvikande resultat. Använd DevTools Performance för rullning och
-tillfälliga räknare i `runGit` och `loadPage` för att skilja Git-arbete från rendering.
+Mätningarna jämför `94b26ea` med steg 4 på samma Windows-dator.
+Resultaten är medianer av fem körningar i produktionsbygge med ett
+1 280 × 800-fönster. Testrepot hade 10 000 linjära commits, de nio
+övriga en commit var. Git kördes på riktigt. Terminalstarten simulerades
+under tidmätningen för att isolera grafens arbete. Tillfälliga räknare
+i `runGit` och `loadPage` togs bort efteråt.
 
-| Scenario | Mätvärde | Före | Efter | Mål |
-| --- | --- | --- | --- | --- |
-| Start med 1 respektive 10 sparade repo | Tid till första graf och antal Git-anrop | – | – | Visa valt repo utan att invänta övriga. Undvik dubbel genomgång av listan. |
-| Enter, fokus och bevakarsignal för samma ändring | Antal `git log` och position i listan | – | – | En läsning för samtidiga signaler. Behåll positionen när historiken är oförändrad. |
-| Rulla i 10 sekunder med 500 respektive 10 000 inlästa commits | Bildtid vid 95:e percentilen och antal undersökta kanter per bildruta | – | – | Lägre bildtid för stor historik utan bortfall av långa förbindelser eller försämring vid 500. |
+| Scenario | Före | Efter |
+| --- | --- | --- |
+| Första graf, 1 repo | 729 ms, 7 Git-anrop | 648 ms, 5 Git-anrop |
+| Första graf, 10 repo | 2 138 ms, 43 Git-anrop | 711 ms, 13 Git-anrop vid första grafen, 23 totalt |
+| Enter, fokus och bevakarsignal vid 3 200 px | 3 `git log`, 3 sidläsningar, 0 px efteråt | 1 `git log`, 1 sidläsning, 3 200 px efteråt |
+| Rullning, 500 commits | 17,8 ms p95, 498 kanter per bildruta | 9,9 ms p95, 82 kanter per bildruta |
+| Rullning, 10 000 commits | 18,2 ms p95, 9 974 kanter per bildruta | 10,2 ms p95, 82 kanter per bildruta |
 
-- [ ] **Start.** Huvudprocessen går igenom senaste repo innan den öppnar
-  fönstret. Renderern begär sedan listan igen. Återanvänd pågående läsning,
-  visa första giltiga repo tidigt och läs resten i bakgrunden. Testa även
-  en borttagen mapp och saknad Git-installation som skilda fel.
-- [ ] **Uppdatering.** Slå ihop samtidiga signaler i den gemensamma
-  styrenheten. Kontrollera även ändrade taggar och grenar när HEAD har
-  samma hash. Undvik att skriva om listan över senaste repo när den är identisk.
-- [ ] **Rullning.** Grafen använder redan virtuella rader. `renderGraph`
-  bygger ändå om alla synliga rader och går igenom alla kanter.
-  Återanvänd `Intl.DateTimeFormat` och hoppa över omritning när synligt
-  intervall, storlek och data är oförändrade. Om kantgenomgången fortfarande
-  dominerar, indexera kanter per radintervall. Jämför mot hela kantlistan
-  i test, även när båda ändpunkterna ligger utanför vyn.
-- [ ] Fyll i tabellen och behåll de optimeringar som ger en upprepbar
-  förbättring. Kontrollera att minnesanvändningen stabiliseras efter
-  upprepade repobyten och stängda terminaler.
+- [x] **Start.** Fönstret öppnas parallellt med Git. Valet återställs så
+  fort första giltiga sökvägen hittats. Menyn delar samma läsning.
+  Tester skiljer en borttagen mapp från en saknad Git-installation.
+  En oförändrad lista skrivs inte om och en första OSC 7 för redan vald
+  katalog utlöser ingen extra läsning.
+- [x] **Uppdatering.** Enter och fokus rapporterades samtidigt, följt
+  av en bevakarsignal efter 40 ms. Alla fem försök gav samma resultat.
+  Git-signaler under en pågående statusläsning följs fortfarande upp.
+  Vid uppdatering kontrolleras även taggar och grenar på tidigare sidor.
+  Sidor hämtas i grupper om 500 vid rullning. Uppdatering av redan
+  inlästa rader använder högst 10 000 commits per Git-anrop.
+- [x] **Rullning.** Återanvänd datumformateraren och hoppa över omritning
+  när intervall, storlek och data är oförändrade. Kanterna ligger i
+  startradsordning, så genomgången slutar vid första källrad efter vyn.
+  Tester jämför med hela kantlistan, även för kanter som korsar hela vyn.
+  Inget extra index infördes. Före det tidiga avbrottet var p95 för
+  själva omritningen 2,1 ms vid både 500 och 10 000 rader. Kantantalet
+  beror på rullpositionen och kan bli högre längre ned i listan.
+
+### Mätunderlag
+
+Starttiden mäts från start av Electron-processen till första bildrutan
+efter att grafens rader lagts in. Git-anrop räknas vid start av anropet.
+En första variant som väntade på det första repot innan fönstret öppnades
+gav 755 ms med ett repo. Den ersattes av parallell start.
+
+Rullningen gick från toppen med 1 000 px/s i 10 sekunder. Inga sidor
+lästes under rullningen. DevTools Performance-spårning användes via
+Chromium-protokollet (`devtools.timeline`). Bildtid avser p95 av
+intervallen mellan `requestAnimationFrame`-anrop. Antalet undersökta
+kanter är snittet per bildruta, inklusive rutor utan omritning.
+
+| Mått i ms | Före, fem körningar | Efter, fem körningar |
+| --- | --- | --- |
+| Start, 1 repo | 773 · 721 · 751 · 718 · 729 | 649 · 656 · 645 · 621 · 648 |
+| Start, 10 repo | 2 138 · 2 136 · 2 198 · 2 128 · 2 157 | 749 · 668 · 711 · 711 · 704 |
+| Bildtid p95, 500 | 13,8 · 17,8 · 18,5 · 17,6 · 17,9 | 7,3 · 7,2 · 10,3 · 9,9 · 10,4 |
+| Bildtid p95, 10 000 | 16,4 · 15,7 · 18,3 · 18,2 · 18,2 | 10,6 · 10,4 · 10,0 · 10,2 · 9,9 |
+
+En körning fick ingen första bildruta inom tidsgränsen och en rullserie
+stannade utan bilddata. Båda rullserierna kördes därför om med
+bakgrundsbegränsning avstängd i mätkopiorna. Den första baslinjen gav
+13,3 respektive 13,0 ms. Förbättringen syns mot båda baslinjerna,
+men storleken varierar med förhållandena på datorn.
+
+### Minneskontroll och verifiering av steg 4
+
+- [x] **Minne.** I utvecklingsversionen med Git Bash växlade testet
+  mellan två tillfälliga repon, delade terminalen och stängde den extra
+  terminalen i varje cykel. DevTools mätte rendererns JavaScript-heap
+  efter skräpinsamling var fjärde cykel. Efter 12–32 cykler låg den
+  mellan 5,45 och 5,56 MiB. Två mätningar i vila gav 5,52 MiB.
+  Antalet DOM-noder (298) och lyssnare (81) var konstant. Rendererns
+  arbetsminne var 104–109 MiB efter 12–32 cykler och 103 MiB i vila.
+  Det tyder på stabilisering under testperioden.
+- [x] **Windows.** I första försöket steg nodantalet till 444 och
+  kontrollen av synlig terminaltext nådde tidsgränsen. Vid omkörning med
+  bakgrundsbegränsning avstängd i testkopian verifierades både skickad
+  text och visning av `git status` utan Enter efter 32 cykler.
+  Det kända `AttachConsole failed` från steg 2 förekom vid stängning.
+  Electron avslutades med kod 0. Inga push-kommandon kördes.
+- [x] **Kontroller.** 72 tester i 16 filer, `npm run lint` och
+  `npm run build` gick igenom. README beskriver start och rullposition.
 
 ## När en ändring är klar
 
