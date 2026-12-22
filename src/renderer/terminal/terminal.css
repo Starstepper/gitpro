@@ -11,8 +11,8 @@
 .terminal-pane__xterm {
   flex: 1 1 0;
   min-height: 0;
-  width: 100%;
-  padding: 6px 8px;
+  /* FitAddon measures this element including padding. Keep spacing outside it. */
+  margin: 6px 8px;
   overflow: hidden;
 }
 
